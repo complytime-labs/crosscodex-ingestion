@@ -1,0 +1,62 @@
+tests/unit/test_layout_fixtures.py
+  s_99391fc011fbaf::t_55a7a6c1ba8bc6 1-8,10-25,28-145,149-191
+  s_99391fc011fbaf::t_36d62d9b429332 146-147
+  s_99391fc011fbaf::t_e2ffa319da5af5 9
+  s_99391fc011fbaf::t_937384260efc4d 148
+  s_99391fc011fbaf::t_f2c0809f593338 26-27
+tests/fixtures/layout/capture/capture_docling.py
+  s_99391fc011fbaf::t_7bb954b3bd46d9 1-35,38-47
+  s_99391fc011fbaf::t_eeab12ae695f92 36-37
+tests/fixtures/layout/PROVENANCE.md
+  s_99391fc011fbaf::t_ac8dc80eaf70d2 1-102
+tests/fixtures/documents/NOTICE
+  s_99391fc011fbaf::t_0edc25419e5be9 45-72
+tests/fixtures/documents/cisa-cpg-2.0-excerpt.pdf
+  s_99391fc011fbaf::t_61fcb45e97fbe1 1-3
+tests/fixtures/documents/nist-sp800-53b-excerpt.pdf
+  s_99391fc011fbaf::t_60b5ab57eb3ace 1-3
+tests/fixtures/documents/owasp-asvs-5.0.0-excerpt.pdf
+  s_99391fc011fbaf::t_f3eb56fdb81ad8 1-3
+tests/fixtures/layout/cisa-cpg-2.0-excerpt/docling.json
+  s_99391fc011fbaf::t_2fd82899b9f27f 1-13197
+tests/fixtures/layout/cisa-cpg-2.0-excerpt/export.md
+  s_99391fc011fbaf::t_2ce22f5ecbe231 1-582
+tests/fixtures/layout/nist-sp800-171r3-excerpt/docling.json
+  s_99391fc011fbaf::t_9b650fef69ddb9 1-3544
+tests/fixtures/layout/nist-sp800-171r3-excerpt/export.md
+  s_99391fc011fbaf::t_648aea58dce023 1-119
+tests/fixtures/layout/nist-sp800-53b-excerpt/docling.json
+  s_99391fc011fbaf::t_55980e22c80f9e 1-21018
+tests/fixtures/layout/nist-sp800-53b-excerpt/export.md
+  s_99391fc011fbaf::t_7c9f501d6e5af5 1-143
+tests/fixtures/layout/owasp-asvs-5.0.0-excerpt/oracle.json
+  s_99391fc011fbaf::t_aa53138acad141 1-30
+tests/fixtures/layout/owasp-asvs-5.0.0-excerpt/docling.json
+  s_685163a08b9f68::t_44ad5b53d09986 1-15173
+tests/fixtures/layout/owasp-asvs-5.0.0-excerpt/export.md
+  s_685163a08b9f68::t_f286849e570186 1-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "60edbcfae688d04fdd6a68e5718f93684b87f438",
+  "prompts": {},
+  "sessions": {
+    "s_685163a08b9f68": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a6ffe9129404850f2",
+        "model": "unknown"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    },
+    "s_99391fc011fbaf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3097b112-8340-40e4-a465-971d1af83b18",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
