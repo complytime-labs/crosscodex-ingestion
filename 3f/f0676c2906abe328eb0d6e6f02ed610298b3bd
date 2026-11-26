@@ -1,0 +1,27 @@
+README.md
+  s_99391fc011fbaf::t_26a22af146dae7 103-115
+docs/dev/architecture.md
+  s_99391fc011fbaf::t_6ef33792c7e317 65,109-145
+docs/output-schema.md
+  s_99391fc011fbaf::t_d6d2dfe6ddef18 218-286
+docs/usage/output-format.md
+  s_99391fc011fbaf::t_3a068d58c5f4ef 15,26,62,215,223-245,290
+src/crosscodex_ingestion/schemas/structured-output-v1.json
+  s_99391fc011fbaf::t_d5d48d18799431 246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3ff0676c2906abe328eb0d6e6f02ed610298b3bd",
+  "prompts": {},
+  "sessions": {
+    "s_99391fc011fbaf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3097b112-8340-40e4-a465-971d1af83b18",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
