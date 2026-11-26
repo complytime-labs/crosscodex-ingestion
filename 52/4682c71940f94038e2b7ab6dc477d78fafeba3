@@ -1,0 +1,21 @@
+docs/dev/architecture.md
+  s_99391fc011fbaf::t_2be380feb4ca65 123,125
+docs/output-schema.md
+  s_99391fc011fbaf::t_0c5511d0b7d8d0 67-69,238-243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "524682c71940f94038e2b7ab6dc477d78fafeba3",
+  "prompts": {},
+  "sessions": {
+    "s_99391fc011fbaf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3097b112-8340-40e4-a465-971d1af83b18",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
