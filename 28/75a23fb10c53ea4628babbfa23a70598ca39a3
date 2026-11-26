@@ -1,0 +1,25 @@
+src/crosscodex_ingestion/extractor.py
+  s_99391fc011fbaf::t_e8fc12a5d3f159 29,248,260,266,270-272
+src/crosscodex_ingestion/layout_repair.py
+  s_99391fc011fbaf::t_638fedda2672ea 1-60
+tests/unit/test_extractor.py
+  s_99391fc011fbaf::t_0d79cb7bbbb5cd 44-65,74,551-588,663-665,668
+tests/unit/test_layout_repair.py
+  s_99391fc011fbaf::t_b74072ee3b0543 1-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2875a23fb10c53ea4628babbfa23a70598ca39a3",
+  "prompts": {},
+  "sessions": {
+    "s_99391fc011fbaf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3097b112-8340-40e4-a465-971d1af83b18",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
