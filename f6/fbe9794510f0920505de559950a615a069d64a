@@ -1,0 +1,23 @@
+tests/unit/redos_helpers.py
+  s_2115f25b8b8cc3::t_a6d6adc3cf07bd 1-72
+tests/unit/test_document_mapping_redos.py
+  s_2115f25b8b8cc3::t_9bd569def3dfb0 1-72
+tests/unit/test_fallback_redos.py
+  s_2115f25b8b8cc3::t_d57df69ab3e7e0 4-6,12,17,19-20,75,84,88,93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f6fbe9794510f0920505de559950a615a069d64a",
+  "prompts": {},
+  "sessions": {
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
