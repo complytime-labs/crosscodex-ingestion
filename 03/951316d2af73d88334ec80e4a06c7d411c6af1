@@ -1,0 +1,33 @@
+src/crosscodex_ingestion/mappings/nist-sp800-53b-pdf.yaml
+  s_2115f25b8b8cc3::t_96146a47683a4c 1-28
+src/crosscodex_ingestion/mappings/owasp-asvs-5.0.0-pdf.yaml
+  s_2115f25b8b8cc3::t_580a474f4a8434 1-25
+tests/unit/test_converter.py
+  s_2115f25b8b8cc3::t_cc0f9a2305ff24 1063,1075
+tests/unit/test_document_mapping_fixtures.py
+  s_2115f25b8b8cc3::t_54213127736260 1-703
+tests/unit/test_layout_fixtures.py
+  s_2115f25b8b8cc3::t_7ff9af9702ec0e 20,35-43,77,83-94
+tests/unit/test_mapping.py
+  s_2115f25b8b8cc3::t_10671f4705482b 27,31,219-220,228-229,274
+tests/unit/test_service.py
+  s_2115f25b8b8cc3::t_3718d5983289f6 296-297
+tests/unit/test_worker.py
+  s_2115f25b8b8cc3::t_3660ae1fb41d79 1412-1413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "03951316d2af73d88334ec80e4a06c7d411c6af1",
+  "prompts": {},
+  "sessions": {
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
