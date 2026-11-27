@@ -1,0 +1,34 @@
+tests/fixtures/layout/mapping_checks.py
+  s_2115f25b8b8cc3::t_9ca2d4e551bde2 1-166
+  s_2115f25b8b8cc3::t_7ca5abf8ad4b16 167-169
+tests/acceptance/test_document_mapping_acceptance.py
+  s_2115f25b8b8cc3::t_8a60ba8445bc40 1-239
+  s_2115f25b8b8cc3::t_7bc0b3ca7cd1f5 240-255
+tests/integration/test_document_mapping_e2e.py
+  s_2115f25b8b8cc3::t_adbe63578ae80d 1-198
+  s_2115f25b8b8cc3::t_914a5a717bae4a 199-206
+.taskfiles/test.yml
+  s_2115f25b8b8cc3::t_eba3b4c0a141fc 38-51
+pyproject.toml
+  s_2115f25b8b8cc3::t_92f0bc9f2fdf5d 72-73,76
+tests/fixtures/layout/mapping_expectations.py
+  s_2115f25b8b8cc3::t_bb3948fad70984 19-23
+tests/unit/test_document_mapping_fixtures.py
+  s_2115f25b8b8cc3::t_0cda3b46ab4e43 34,132,150,242,250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "21648fe755be2e1b0f8e0d4281da49f7b56ebffd",
+  "prompts": {},
+  "sessions": {
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
