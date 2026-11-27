@@ -1,0 +1,19 @@
+tests/unit/test_worker.py
+  s_2115f25b8b8cc3::t_cf0bca5a889f4f 24,1244,1261,1541-1685
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5cfd12ed17c37fdd1568aab9e59d186832101f6b",
+  "prompts": {},
+  "sessions": {
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
