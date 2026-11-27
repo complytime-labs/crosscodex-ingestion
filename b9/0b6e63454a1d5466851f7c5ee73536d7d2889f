@@ -1,0 +1,19 @@
+tests/unit/test_document_mapping_redos.py
+  s_2115f25b8b8cc3::t_b8da949de62643 40,43-49,54,58-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b90b6e63454a1d5466851f7c5ee73536d7d2889f",
+  "prompts": {},
+  "sessions": {
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
