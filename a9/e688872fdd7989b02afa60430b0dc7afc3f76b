@@ -1,0 +1,25 @@
+README.md
+  s_2115f25b8b8cc3::t_f76a3e84141d67 88-182,197-218,240-241
+docs/dev/architecture.md
+  s_2115f25b8b8cc3::t_9fef9cb965b179 72-73,111-161,178
+docs/output-schema.md
+  s_2115f25b8b8cc3::t_04d27b86c0061d 218,241,289-316
+docs/usage/output-format.md
+  s_2115f25b8b8cc3::t_58f6917faf3a8e 15,61-63,213,221-249,319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a9e688872fdd7989b02afa60430b0dc7afc3f76b",
+  "prompts": {},
+  "sessions": {
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
+        "model": "unknown"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
