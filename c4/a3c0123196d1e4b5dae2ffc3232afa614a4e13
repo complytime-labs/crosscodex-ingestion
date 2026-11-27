@@ -1,0 +1,27 @@
+src/crosscodex_ingestion/document_mapping.py
+  s_2115f25b8b8cc3::t_3e37d6ec3bb352 7-14,17-19,64,67-69,76,86-87,99,146-157,172-181,208-335,499-500,507,519-521
+src/crosscodex_ingestion/mapping.py
+  s_2115f25b8b8cc3::t_0644894020992f 35-36,190,192-197,201,204,218-225,227
+src/crosscodex_ingestion/schemas/mapping-v1.schema.json
+  s_2115f25b8b8cc3::t_752f84e1f8d73b 243,248-249,284-317
+tests/unit/test_document_mapping.py
+  s_2115f25b8b8cc3::t_2c0ad03f84f8e3 593-978,1015-1039
+tests/unit/test_mapping.py
+  s_2115f25b8b8cc3::t_55b162833ed12d 471-509,568-617,808-825
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c4a3c0123196d1e4b5dae2ffc3232afa614a4e13",
+  "prompts": {},
+  "sessions": {
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
