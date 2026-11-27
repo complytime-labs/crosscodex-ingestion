@@ -1,0 +1,21 @@
+src/crosscodex_ingestion/document_mapping.py
+  s_2115f25b8b8cc3::t_b3d7807b02d25e 163-164,198,203-206,209,211,213-223,240,245,254
+tests/unit/test_document_mapping.py
+  s_2115f25b8b8cc3::t_5cf2546fa4805d 183,258,265-287,309,314,354,527,533,622-626
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c35bf1f58aea4dcf24e4d8f7a18e9f64cc50e4d4",
+  "prompts": {},
+  "sessions": {
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
