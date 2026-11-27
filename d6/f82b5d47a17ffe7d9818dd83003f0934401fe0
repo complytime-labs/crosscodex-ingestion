@@ -1,0 +1,141 @@
+tests/fixtures/layout/owasp-asvs-5.0.0-excerpt/docling.json
+  s_685163a08b9f68::t_44ad5b53d09986 1-15173
+.ruff.toml
+  s_99391fc011fbaf::t_a7c05e174be80d 47-49
+tests/unit/test_layout_fixtures.py
+  s_99391fc011fbaf::t_e2ffa319da5af5 9
+  s_99391fc011fbaf::t_34a151528609f7 21-31,83-84,95-96,100-101,107,111-112,117-118
+  s_99391fc011fbaf::t_937384260efc4d 137
+  s_99391fc011fbaf::t_fe6fa5c7698518 173-174,176-180
+  s_99391fc011fbaf::t_55a7a6c1ba8bc6 1-8,10-20,32-82,85-94,97-99,102-106,108-110,113-116,119-134,138-172,175
+  s_99391fc011fbaf::t_36d62d9b429332 135-136
+tests/unit/test_quality.py
+  s_99391fc011fbaf::t_c604068461ca84 27,70-114
+tests/unit/test_extractor.py
+  s_99391fc011fbaf::t_63e6de9231a6f9 728-781
+  s_99391fc011fbaf::t_385210c8de7e71 59,77,1000-1023
+  s_99391fc011fbaf::t_46b45ab982cf56 5,782-980,988-997,999
+  s_99391fc011fbaf::t_0d79cb7bbbb5cd 45-58,60-67,76,554-591,666-668,671
+  s_99391fc011fbaf::t_b9e768595b28c2 981-987,998
+docs/output-schema.md
+  s_99391fc011fbaf::t_0c5511d0b7d8d0 67-69,238-243
+  s_99391fc011fbaf::t_d6d2dfe6ddef18 220-237,244-290
+src/crosscodex_ingestion/schemas/structured-output-v1.json
+  s_99391fc011fbaf::t_c38c0c8b2b02ea 12,23,35-55,160-163,256-260
+  s_99391fc011fbaf::t_d5d48d18799431 246
+tests/fixtures/documents/cisa-cpg-2.0-excerpt.pdf
+  s_99391fc011fbaf::t_61fcb45e97fbe1 1-3
+docs/usage/output-format.md
+  s_99391fc011fbaf::t_3a068d58c5f4ef 15,26,62,215,223-245,290
+tests/fixtures/layout/capture/make_oracle.py
+  s_99391fc011fbaf::t_0634692d89cf18 1-37
+tests/fixtures/layout/expectations.py
+  s_99391fc011fbaf::t_25b887cfdd0b9f 1-38
+README.md
+  s_99391fc011fbaf::t_26a22af146dae7 103-115
+tests/unit/output_samples.py
+  s_99391fc011fbaf::t_4313ace9821716 59
+src/crosscodex_ingestion/quality.py
+  s_99391fc011fbaf::t_77e4077af624b8 13-18,34,44-45,54-55,63
+tests/fixtures/documents/NOTICE
+  s_99391fc011fbaf::t_0edc25419e5be9 45-72
+src/crosscodex_ingestion/layout_repair.py
+  s_99391fc011fbaf::t_ed40eeeee2c344 3,10,24-25,113-137,145-149,151,154-174,183,185-192,194,196-211,243-248,251-274,276-301
+  s_99391fc011fbaf::t_a4e03770229a87 138-144,150,152-153,175-182,184,193,195,212-242,249-250
+  s_99391fc011fbaf::t_638fedda2672ea 1,4,6-9,11-16,27-71
+  s_99391fc011fbaf::t_ced8943909cfaa 106,275
+  s_99391fc011fbaf::t_a0827b600439c2 2,5,17-23,26,72-105,107-112
+tests/fixtures/documents/owasp-asvs-5.0.0-excerpt.pdf
+  s_99391fc011fbaf::t_f3eb56fdb81ad8 1-3
+tests/fixtures/layout/cisa-cpg-2.0-excerpt/export.md
+  s_99391fc011fbaf::t_2ce22f5ecbe231 1-582
+tests/unit/test_fallback_tiers.py
+  s_99391fc011fbaf::t_d57678c658f1de 118-156
+tests/unit/test_layout_repair.py
+  s_99391fc011fbaf::t_b74072ee3b0543 6-7,9-16,18-19,30-125
+  s_99391fc011fbaf::t_2a165c3656924c 1-3,17,20,23,26-27,289-421,423-538
+  s_99391fc011fbaf::t_42443007e10af1 206-216
+  s_99391fc011fbaf::t_f0b3722d76fefa 422,539-616
+  s_99391fc011fbaf::t_1bc78de6c01423 5,8,21-22,24-25,28-29,126-205,217-288
+  s_99391fc011fbaf::t_2ddf9f5a5bf688 4
+docs/dev/architecture.md
+  s_99391fc011fbaf::t_ab407e8ac5decb 123-128
+  s_99391fc011fbaf::t_6ef33792c7e317 65,109-122,129-148
+tests/fixtures/layout/owasp-asvs-5.0.0-excerpt/export.md
+  s_685163a08b9f68::t_f286849e570186 1-188
+tests/fixtures/layout/nist-sp800-171r3-excerpt/docling.json
+  s_99391fc011fbaf::t_9b650fef69ddb9 1-3544
+tests/fixtures/layout/cisa-cpg-2.0-excerpt/docling.json
+  s_99391fc011fbaf::t_2fd82899b9f27f 1-13197
+tests/fixtures/layout/PROVENANCE.md
+  s_99391fc011fbaf::t_971a4e130fff23 16,22-23,43-55,61-62,77-102
+  s_99391fc011fbaf::t_ac8dc80eaf70d2 1-15,17-21,24-42,56-60,63-76,103-141
+tests/fixtures/layout/nist-sp800-53b-excerpt/export.md
+  s_99391fc011fbaf::t_7c9f501d6e5af5 1-143
+src/crosscodex_ingestion/output_schema.py
+  s_99391fc011fbaf::t_21319dc7a96aae 26
+src/crosscodex_ingestion/extractor.py
+  s_99391fc011fbaf::t_633830909184ef 177-178,182,194-206
+  s_99391fc011fbaf::t_f9cafe71842190 29,179-181,265-294
+  s_99391fc011fbaf::t_e8fc12a5d3f159 297,309,315,319-321
+tests/unit/test_worker.py
+  s_99391fc011fbaf::t_20f500ad20f15d 25,1229-1240
+tests/fixtures/layout/owasp-asvs-5.0.0-excerpt/oracle.json
+  s_99391fc011fbaf::t_aa53138acad141 1-30
+tests/fixtures/documents/nist-sp800-53b-excerpt.pdf
+  s_99391fc011fbaf::t_60b5ab57eb3ace 1-3
+tests/fixtures/layout/nist-sp800-53b-excerpt/docling.json
+  s_99391fc011fbaf::t_55980e22c80f9e 1-21018
+tests/integration/test_layout_repair_e2e.py
+  s_99391fc011fbaf::t_9d19db8a20edc3 16-65
+  s_99391fc011fbaf::t_b7b4372873a19b 13-15
+  s_99391fc011fbaf::t_53c1aa6f768841 66-67
+  s_213d2b496e016e::t_9eeac979668fcc 1-12
+tests/fixtures/layout/capture/gate.py
+  s_99391fc011fbaf::t_99af631390f4c8 82-84
+  s_99391fc011fbaf::t_479112ceca04d9 1-81
+tests/fixtures/layout/nist-sp800-171r3-excerpt/export.md
+  s_99391fc011fbaf::t_648aea58dce023 1-119
+tests/fixtures/layout/capture/capture_docling.py
+  s_99391fc011fbaf::t_7bb954b3bd46d9 1-7,12-18,22-40,43-52
+  s_99391fc011fbaf::t_eeab12ae695f92 41-42
+  s_99391fc011fbaf::t_4937a4b26dcc16 8-11,19-21
+tests/unit/test_output_schema.py
+  s_99391fc011fbaf::t_f2b020f50ce413 22-23,25-27,266-267,475,492-552
+tests/unit/test_shutdown.py
+  s_99391fc011fbaf::t_712a2c0cdb6108 34
+src/crosscodex_ingestion/fallback.py
+  s_99391fc011fbaf::t_c0207bb55dbeaf 130-132,190,201,235,310-313,317-319,327-328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6f82b5d47a17ffe7d9818dd83003f0934401fe0",
+  "prompts": {},
+  "sessions": {
+    "s_213d2b496e016e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6b8772f4-0803-4d34-8814-9e60054f485f",
+        "model": "unknown"
+      },
+      "human_author": "Trevor Vaughan <peiriannydd@gmail.com>"
+    },
+    "s_685163a08b9f68": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a6ffe9129404850f2",
+        "model": "unknown"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    },
+    "s_99391fc011fbaf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3097b112-8340-40e4-a465-971d1af83b18",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
