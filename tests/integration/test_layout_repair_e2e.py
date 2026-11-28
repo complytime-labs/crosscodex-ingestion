@@ -58,7 +58,7 @@ async def test_excerpt_converts_to_the_pinned_layout_repair_results(grpc_server_
     _server, channel = grpc_server_and_channel
     output = await _convert(channel, case)
 
-    assert output["schema_version"] == "1.5"
+    assert output["schema_version"] == "1.6"
     assert output["metadata"]["dropped"] == DROPPED[case], DRIFT
     structure = output["metadata"]["structure"]
     if case in TABLE_COUNT:  # pinned for the cases whose table count the fixtures record

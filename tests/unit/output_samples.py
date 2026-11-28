@@ -124,3 +124,17 @@ def structured_output() -> dict[str, Any]:
             "structure_method": "mapping",
         },
     }
+
+
+def document_output() -> dict[str, Any]:
+    """Return a fresh output of a document read through a document mapping: a control with one control under it."""
+    output = conforming_output()
+    output["metadata"]["structure_method"] = "mapping"
+    output["metadata"]["source"] = {
+        "kind": "document",
+        "format": "pdf",
+        "mapping": {"id": "owasp-asvs-5.0.0-pdf", "sha256": "a" * 64, "mapping_version": 1},
+        "catalog_version": "5.0.0",
+        "node_count": 2,
+    }
+    return output
