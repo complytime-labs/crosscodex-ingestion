@@ -16,9 +16,11 @@ PDF cell is blank, so the mapping sets no property.
 """
 
 # Input: /tmp/p3probe/out/asvs_pdfium.elements.json (ASVS PDF converted with PyPdfiumDocumentBackend).
-# Requirements of the JSON that the mapping cannot read: Docling scrambles their table on page 75 (an ID inside the
-# description cell, the other in the Level column). The other 343 requirements and all 97 groups are found.
-ASVS_LOST_IDS: frozenset[str] = frozenset({"V11.5.1", "V11.5.2"})
+# IDs of the JSON that the mapping cannot read: Docling scrambles the table of V11.5.1 and V11.5.2 on page 75 (an ID
+# inside the description cell, the other in the Level column). They are V11.5's only requirements, so V11.5 is left
+# with no readable rows and is removed with a `heading` dropped entry (crosscodex rejects a childless group). The
+# other 343 requirements and 96 groups are found.
+ASVS_LOST_IDS: frozenset[str] = frozenset({"V11.5", "V11.5.1", "V11.5.2"})
 
 # Input: /tmp/p3probe/out/asvs_pdfium.elements.json (ASVS PDF converted with PyPdfiumDocumentBackend).
 # Requirements whose `level` differs from the JSON's `L`: 11.3.2's level merged into its description cell.

@@ -35,6 +35,20 @@ tasks:
     cmds:
       - uv run pytest tests/integration/ -v --junitxml=.test-output/integration-results.xml
 
+  acceptance:
+    desc: Full-document acceptance of the shipped document mappings (downloads the ASVS release; about 15 minutes)
+    deps: [models]
+    vars:
+      # Read once here so result.json names the commit under test; the specs never run git.
+      INGESTION_COMMIT:
+        sh: git describe --always --dirty --abbrev=40 --exclude='*'
+    env:
+      DOCLING_ARTIFACTS_PATH: '{{.DOCLING_ARTIFACTS_PATH | default (printf "%s/.test-output/docling-models" .ROOT_DIR)}}'
+      INGESTION_COMMIT: "{{.INGESTION_COMMIT}}"
+    cmds:
+      # The later -m overrides pyproject's "not acceptance".
+      - uv run pytest tests/acceptance/ -v -m acceptance --junitxml=.test-output/acceptance-results.xml
+
   # VARIANTS: space-separated images to test (default "standard fips")
   container:
     desc: Build images (needs podman); check each one's HEALTHCHECK and an offline PDF conversion

@@ -176,3 +176,16 @@ Re-capture and re-check each case from the repository root, with `DOCLING_ARTIFA
 - **SP 800-53B:** 18 joins (37 table elements): the revision history (13-14), 7 control-family baseline
   tables (10 joins), the standards references (71-72) and the glossary (73-79, header-less). Each joins one table of
   the PDF. An underscore rule is removed as furniture on 83 pages.
+
+## Document mapping acceptance runs
+
+`task test:acceptance` (spec U4, `tests/acceptance/test_document_mapping_acceptance.py`) checks the full documents
+against `mapping_expectations.py`. Its record is `.test-output/acceptance/result.json`.
+
+| Date | Ingestion commit | Toolchain | Result |
+| --- | --- | --- | --- |
+| 2026-11-27 | `21648fe755be2e1b0f8e0d4281da49f7b56ebffd` (clean tree) | Docling 2.148.0, docling-parse 7.24.2, pypdfium2 5.14.0 | passed: `owasp-asvs-5.0.0.pdf` and `nist-sp800-53b.pdf`, 0 failures each (12m36s) |
+
+Inputs:
+- ASVS 5.0.0: the PDF `f3e9a2f1…d30c6` and the JSON `bcdbec21…26cb35`, downloaded from the `v5.0.0_release` assets.
+- SP 800-53B: the committed PDF `8a9dae90…e02fa` and xlsx `0b6c2bfe…50335`.

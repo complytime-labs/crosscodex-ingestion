@@ -11,7 +11,6 @@ exception is the PDF side's exact text after the mapping's folds.
 import functools
 import hashlib
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -26,13 +25,13 @@ from crosscodex_ingestion.document_mapping import (
     MappingResult,
     Problem,
     apply_mapping,
-    fold,
 )
 from crosscodex_ingestion.extractor import extract_elements
 from crosscodex_ingestion.html_backend import html_backend_for
 from crosscodex_ingestion.html_profile import load_html_profiles
 from crosscodex_ingestion.mapping import Mapping, MappingRegistry, load_mapping_file
 from crosscodex_ingestion.structured import StructuredLimits, TreeNode
+from tests.fixtures.layout.mapping_checks import oracle_text
 from tests.fixtures.layout.mapping_expectations import (
     ASVS_LEVEL_EXCEPTIONS,
     ASVS_LOST_IDS,
@@ -51,8 +50,6 @@ SHIPPED_MAPPINGS = Path(__file__).parent.parent.parent / "src" / "crosscodex_ing
 ASVS_PDF = SHIPPED_MAPPINGS / "owasp-asvs-5.0.0-pdf.yaml"
 NIST53B_PDF = SHIPPED_MAPPINGS / "nist-sp800-53b-pdf.yaml"
 LIMITS = StructuredLimits.from_settings(IngestionSettings())
-# Markdown backslash escapes in publisher text (the ASVS JSON writes `Sec-Fetch-\*`).
-MD_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 NIST53B_BASELINES = ["privacy_baseline", "low", "moderate", "high"]
 
 
@@ -94,13 +91,6 @@ def _nodes(roots: list[TreeNode]) -> dict[str, tuple[TreeNode, str | None]]:
     return nodes
 
 
-def _oracle_text(text: str | None, mapping: Mapping) -> str | None:
-    """*text* from an oracle under the comparison rules; a blank value is None, as a blank cell sets nothing."""
-    if text is None:
-        return None
-    return fold(MD_ESCAPE.sub(r"\1", text), mapping.document["document"].get("text_folds", [])) or None
-
-
 def _oracle(case: str) -> dict[str, Any]:
     oracle: dict[str, Any] = json.loads((LAYOUTS / case / "oracle.json").read_text(encoding="utf-8"))
     return oracle
@@ -139,7 +129,7 @@ def test_asvs_excerpt_groups_and_titles() -> None:
     nodes = _nodes(_asvs().roots)
     groups = {i for i, record in oracle.items() if "title" in record}
     assert {i for i, (node, _) in nodes.items() if node.role == "group"} == groups
-    assert {i: nodes[i][0].title for i in groups} == {i: _oracle_text(oracle[i]["title"], mapping) for i in groups}
+    assert {i: nodes[i][0].title for i in groups} == {i: oracle_text(oracle[i]["title"], mapping) for i in groups}
 
 
 def test_asvs_excerpt_levels_equal_the_oracle() -> None:
@@ -157,7 +147,7 @@ def test_asvs_excerpt_texts_equal_the_oracle_except_pinned() -> None:
     requirements = [i for i, record in oracle.items() if "text" in record and i in nodes]
     exceptions = {i: text for i, text in ASVS_TEXT_EXCEPTIONS.items() if i in requirements}
     assert exceptions, "the excerpt must hold some of the pinned text exceptions for this spec to bind them"
-    expected = {i: exceptions.get(i, _oracle_text(oracle[i]["text"], mapping)) for i in requirements}
+    expected = {i: exceptions.get(i, oracle_text(oracle[i]["text"], mapping)) for i in requirements}
     assert {i: nodes[i][0].text for i in requirements} == expected
 
 
@@ -249,7 +239,7 @@ def test_nist53b_excerpt_titles_and_baselines_equal_the_oracle_except_pinned() -
     mapping = _mapping(NIST53B_PDF)
     nodes = {i: node for i, (node, _) in _nodes(_nist53b().roots).items() if i in oracle}
     for node_id, node in nodes.items():
-        expected_title = NIST53B_TITLE_EXCEPTIONS.get(node_id, _oracle_text(oracle[node_id]["title"], mapping))
+        expected_title = NIST53B_TITLE_EXCEPTIONS.get(node_id, oracle_text(oracle[node_id]["title"], mapping))
         if node_id in NIST53B_TITLE_EXCEPTIONS:
             assert node.title == expected_title
         else:
@@ -257,7 +247,7 @@ def test_nist53b_excerpt_titles_and_baselines_equal_the_oracle_except_pinned() -
             assert node.title.casefold() == expected_title.casefold()
     expected = {
         i: {
-            **{p: _oracle_text(oracle[i][p], mapping) for p in NIST53B_BASELINES},
+            **{p: oracle_text(oracle[i][p], mapping) for p in NIST53B_BASELINES},
             **NIST53B_BASELINE_EXCEPTIONS.get(i, {}),
         }
         for i in nodes
