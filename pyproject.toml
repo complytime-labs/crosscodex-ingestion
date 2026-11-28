@@ -28,6 +28,7 @@ dependencies = [
     "beautifulsoup4>=4.12.0,<5",
     "torch>=2.15.0,<2.16",
     "torchvision>=0.29.1,<0.30",
+    "google-re2==1.1.20251105",
 ]
 
 [dependency-groups]
