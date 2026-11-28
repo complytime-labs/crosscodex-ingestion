@@ -1,19 +1,30 @@
 .taskfiles/test.yml
   s_0dd0007aa2de69::t_6cf7ae3b7782c6 38-51
+  s_2115f25b8b8cc3::t_eba3b4c0a141fc 38-51
 pyproject.toml
   s_0dd0007aa2de69::t_08f9c77e27b9cb 72-73,76
+  s_2115f25b8b8cc3::t_92f0bc9f2fdf5d 72-73,76
 tests/acceptance/test_document_mapping_acceptance.py
   s_0dd0007aa2de69::t_f206007c920deb 1-248
+  s_2115f25b8b8cc3::t_8a60ba8445bc40 1-34,36-186,187-190,192-205,207-222,223-226,229-238
+  s_2115f25b8b8cc3::t_7bc0b3ca7cd1f5 239-243,245-248
 tests/fixtures/layout/PROVENANCE.md
   s_0dd0007aa2de69::t_c551041fba5cbc 179-191
+  s_2115f25b8b8cc3::t_bfd6ae9b673b3c 179-191
 tests/fixtures/layout/mapping_checks.py
   s_0dd0007aa2de69::t_9994129f300f17 1-181
+  s_2115f25b8b8cc3::t_9ca2d4e551bde2 1-69,82-178
+  s_2115f25b8b8cc3::t_7ca5abf8ad4b16 179-181
 tests/fixtures/layout/mapping_expectations.py
   s_0dd0007aa2de69::t_7c7000879f5ec5 19-23
+  s_2115f25b8b8cc3::t_bb3948fad70984 19-23
 tests/integration/test_document_mapping_e2e.py
   s_0dd0007aa2de69::t_082a22bbe125a7 1-206
+  s_2115f25b8b8cc3::t_adbe63578ae80d 1-198
+  s_2115f25b8b8cc3::t_914a5a717bae4a 199-206
 tests/unit/test_document_mapping_fixtures.py
   s_0dd0007aa2de69::t_2a946d491ddf42 34,132,150,242,250
+  s_2115f25b8b8cc3::t_0cda3b46ab4e43 34,132,150,242,250
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -25,6 +36,14 @@ tests/unit/test_document_mapping_fixtures.py
       "agent_id": {
         "tool": "claude",
         "id": "2b17a11c-5d59-4e3b-b9b1-dc263b8dc83d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    },
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
         "model": "claude-opus-5-5"
       },
       "human_author": "LLM (riotbox) <llm@riotbox>"
