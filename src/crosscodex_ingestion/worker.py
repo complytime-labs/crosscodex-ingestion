@@ -148,19 +148,53 @@ def _check_format(
     source_uri: str,
     mappings: MappingRegistry,
 ) -> str:
-    """The validated format: the mapping's, confirmed by the bytes; or the sniffed one, which must not need a mapping.
+    """The validated format.
+
+    A structured mapping's format is confirmed by the bytes. Otherwise the format is sniffed: with a document
+    mapping it must equal the mapping's, without one it must not need a mapping.
 
     Blocking (reads the whole input); call via asyncio.to_thread.
     """
-    if mapping:
+    if mapping and not mapping.is_document:
         validated = confirm_structured_format(content, mapping.id, mapping.format)
         if validated not in allowed_formats:
             raise ValueError(f"Detected format {validated!r} is not in allowed formats: {sorted(allowed_formats)}")
         return validated
     validated = validate_format(content, detected_format, allowed_formats, mime_type, source_uri)
+    if mapping:
+        if validated != mapping.format:
+            raise _document_mapping_mismatch(validated, mapping, mappings)
+        return validated
     if validated in STRUCTURED_FORMATS:
         raise _missing_mapping(validated, mappings)
     return validated
+
+
+def _check_document_mapping_source(metadata: dict[str, Any], mapping: Mapping) -> None:
+    """Fail unless the output records the mapping the request named (id, SHA-256 and format).
+
+    The conversion ran in a subprocess; this is the parent's check that the result is of the mapping it asked for.
+    The message names nothing from the subprocess.
+    """
+    source = metadata.get("source") or {}
+    recorded = source.get("mapping") or {}
+    if (recorded.get("id"), recorded.get("sha256"), source.get("format")) != (
+        mapping.id,
+        mapping.sha256,
+        mapping.format,
+    ):
+        raise ConversionError(f"The conversion output does not record the requested mapping {mapping.id}")
+
+
+def _document_mapping_mismatch(sniffed: str, mapping: Mapping, mappings: MappingRegistry) -> ValueError:
+    """The input is not the format the document mapping reads; the remedy depends on the sniffed format's class."""
+    ids = ", ".join(mappings.ids(sniffed)) or "none"
+    remedy = (
+        f"Name a mapping for {sniffed}: {ids}."
+        if sniffed in STRUCTURED_FORMATS
+        else f"Convert it without a mapping, or with a mapping for {sniffed}: {ids}."
+    )
+    return ValueError(f"The input is {sniffed}, but mapping {mapping.id} reads {mapping.format} documents. {remedy}")
 
 
 def _missing_mapping(detected_format: str, mappings: MappingRegistry) -> ValueError:
@@ -297,6 +331,8 @@ async def run_conversion(
         await state.update(tenant_id, document_id, status=JOB_STATUS_RUNNING)
 
         mapping = _request_mapping(metadata, mappings)
+        # Structured mappings declare the input's format; a document mapping's input is sniffed like any document.
+        structured_mapping = mapping if mapping and not mapping.is_document else None
 
         # Step 2: Resolve input
         input_bytes: bytes
@@ -310,7 +346,7 @@ async def run_conversion(
 
                 logger.info("Fetching document from URL: %s", source_uri)
                 input_bytes, detected_format = await asyncio.to_thread(
-                    _fetch_source, source_uri, settings, mapping.format if mapping else None
+                    _fetch_source, source_uri, settings, structured_mapping.format if structured_mapping else None
                 )
                 span.set_attribute("document.size_bytes", len(input_bytes))
                 span.set_attribute("document.format", detected_format)
@@ -319,12 +355,12 @@ async def run_conversion(
             # Use provided bytes
             input_bytes = content
 
-            # Sniff format from bytes; a mapping's format is confirmed below instead.
+            # Sniff format from bytes; a structured mapping's format is confirmed below instead.
             mime_type = metadata.get("mime_type", "")
             source_uri_fallback = metadata.get("source_uri", "")
             detected_format = (
-                mapping.format
-                if mapping
+                structured_mapping.format
+                if structured_mapping
                 else await asyncio.to_thread(sniff_format, input_bytes, mime_type, source_uri_fallback)
             )
 
@@ -383,10 +419,11 @@ async def run_conversion(
             conversion_result: dict[str, Any]
             if mapping:
                 span.set_attribute("mapping.id", mapping.id)
-                conversion_result = await convert_structured(str(temp_file_path), mapping, settings)
+            if structured_mapping:
+                conversion_result = await convert_structured(str(temp_file_path), structured_mapping, settings)
             else:
                 conversion_result = await convert_document(
-                    str(temp_file_path), validated_format, settings, html_profiles, mappings
+                    str(temp_file_path), validated_format, settings, html_profiles, mappings, mapping=mapping
                 )
 
         # conversion_warnings is not part of the output schema; it is checked here and folded into metadata.structure.
@@ -394,8 +431,10 @@ async def run_conversion(
         # The output schema is the contract with consumers: nothing that breaks it is stored.
         # The result is untrusted, so it is validated before anything walks it.
         validate_output(conversion_result)
+        if mapping and mapping.is_document:
+            _check_document_mapping_source(conversion_result["metadata"], mapping)
         _check_conversion_warnings(conversion_warnings)
-        if mapping:
+        if structured_mapping:
             structure = measure_structure(conversion_result["elements"])
             conversion_result["metadata"]["structure"] = structure
         else:

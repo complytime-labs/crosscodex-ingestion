@@ -30,8 +30,10 @@ message ConvertDocumentRequest {
   }
   ContentMetadata metadata = 4;
   // ID of a mapping registered on the server (README "Structured sources").
-  // Required for JSON, CSV and XLSX input, which is read through the mapping;
-  // leave empty for documents.
+  // Required for JSON, CSV and XLSX input, which is read through a structured
+  // mapping. Optional for PDF, DOCX, HTML and TXT input: a document mapping
+  // for that format replaces the fallback structurer; leave empty to use the
+  // fallback.
   string mapping = 5;
 }
 

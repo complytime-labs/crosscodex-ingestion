@@ -213,7 +213,7 @@ gave structured sources.
   - `No controls found in this <format> document: it has no headings, tables or numbered lines the fallback structurer recognises. Convert it with a document mapping for <format>; registered: <ids>.`
   - `The fallback structurer found controls in this <format> document (method <tier>), but their identifiers repeat, so they do not form a catalog. Convert it with a document mapping for <format>; registered: <ids>.`
 
-  `<ids>` is `none yet` when no mapping is registered for the format.
+  `<ids>` is `none` when no mapping is registered for the format.
 
   The message's advice to use a document mapping is forward-looking: document mappings are planned (issue #38,
   phase 3) and none exist yet.

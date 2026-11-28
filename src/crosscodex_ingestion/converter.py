@@ -6,12 +6,19 @@ Runs each conversion in an isolated subprocess with configurable resource limits
 a temp directory, which the parent reads and cleans up. Documents go to a Docling worker;
 structured sources (JSON, CSV, XLSX with a mapping) to a lighter worker that runs
 structured.run_job, imports no Docling or torch, and has its own lower limits.
+
+A document converted with a document mapping is structured in the Docling worker by
+run_document_mapping instead of the fallback. Its problems leave the sandbox only as codes, mapping
+selectors and integers (spec R6); the parent validates them against its own copy of the mapping and
+renders the messages itself (_document_mapping_error), so no document text reaches a client message,
+log line or audit record through an error.
 """
 
 import asyncio
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -23,15 +30,19 @@ from pathlib import Path
 from typing import Any, cast
 
 from crosscodex_ingestion.config import IngestionSettings
+from crosscodex_ingestion.document_mapping import DocumentLimitError as MappingLimitError
+from crosscodex_ingestion.document_mapping import DocumentMappingError, Location, Problem, apply_mapping
 from crosscodex_ingestion.html_profile import HtmlProfileRegistry
-from crosscodex_ingestion.mapping import Mapping, MappingRegistry
+from crosscodex_ingestion.mapping import Mapping, MappingRegistry, compile_patterns
 from crosscodex_ingestion.output_schema import SCHEMA_VERSION
 from crosscodex_ingestion.structured import (
     ERROR_FILE_NAME,
     INPUT_ERROR_EXIT_CODE,
+    MAX_DEPTH,
     MAX_LISTED_PROBLEMS,
     StructuredLimits,
     StructuredSourceError,
+    emit_elements,
 )
 
 # The structured worker's error file holds at most 20 problems with short source excerpts.
@@ -63,6 +74,11 @@ NO_STRUCTURE_EXIT_CODE = 5
 # winning tier's name, which the parent accepts only if it is one of _GUESSED_METHODS.
 REPEATED_IDS_EXIT_CODE = 6
 
+# Worker exit code meaning "the document does not fit its document mapping, or exceeds a structured limit
+# under it"; the error file holds only codes, mapping selectors and integers (spec R6), which
+# _document_mapping_error validates and renders.
+DOCUMENT_MAPPING_EXIT_CODE = 7
+
 # The fallback structurer's tiers, as metadata.structure_method names them.
 _GUESSED_METHODS = ("heading", "table", "pattern")
 
@@ -88,7 +104,7 @@ class DocumentLimitError(ValueError):
 
 
 def _mapping_remedy(detected_format: str, mapping_ids: Sequence[str]) -> str:
-    registered = ", ".join(mapping_ids) if mapping_ids else "none yet"
+    registered = ", ".join(mapping_ids) if mapping_ids else "none"
     return f"Convert it with a document mapping for {detected_format}; registered: {registered}."
 
 
@@ -156,19 +172,21 @@ def main():
     import re
     from pathlib import Path
 
+    from crosscodex_ingestion.converter import build_document_converter, run_document_mapping
     from crosscodex_ingestion.extractor import extract_elements
     from crosscodex_ingestion.fallback import NoStructure, structure_layout, to_tree
     from crosscodex_ingestion.quality import measure_structure
-    from docling.datamodel.base_models import ConversionStatus, InputFormat
-    from docling.datamodel.pipeline_options import PdfPipelineOptions
-    from docling.document_converter import DocumentConverter, HTMLFormatOption, PdfFormatOption
+    from docling.datamodel.base_models import ConversionStatus
     from docling_core.types.doc import DocItemLabel, DoclingDocument
     from crosscodex_ingestion.html_backend import html_backend_for
     from crosscodex_ingestion.html_profile import HtmlProfile
     from crosscodex_ingestion.structured import ERROR_FILE_NAME, emit_elements
 
-    # The profiles are JSON on stdin; the backend class records which one a conversion applied.
-    backend = html_backend_for([HtmlProfile.from_json(profile) for profile in json.load(sys.stdin)])
+    # The job is JSON on stdin: the HTML profiles and, for a document mapping, the mapping and the
+    # structured limits. The backend class records which profile a conversion applied.
+    job = json.load(sys.stdin)
+    backend = html_backend_for([HtmlProfile.from_json(profile) for profile in job["html_profiles"]])
+    mapping = job.get("mapping")
 
     if format_hint == "txt":
         # No Docling format reads text verbatim: its Markdown backend would turn "# x" into a heading
@@ -179,18 +197,10 @@ def main():
                 if paragraph.strip():
                     doc.add_text(label=DocItemLabel.TEXT, text=paragraph.strip())
     else:
-        # Models come from the pre-downloaded artifacts directory; HF_HUB_OFFLINE=1 in the
-        # environment guarantees nothing is fetched from the network.
-        pdf_options = PdfPipelineOptions(artifacts_path=artifacts_path)
-        # Only the format the service validated is allowed, so Docling cannot sniff another one.
-        input_format = {"pdf": InputFormat.PDF, "docx": InputFormat.DOCX, "html": InputFormat.HTML}[format_hint]
-        converter = DocumentConverter(
-            allowed_formats=[input_format],
-            format_options={
-                InputFormat.PDF: PdfFormatOption(pipeline_options=pdf_options),
-                InputFormat.HTML: HTMLFormatOption(backend=backend),
-            },
-        )
+        pdf_backend = "docling_parse"
+        if mapping is not None:
+            pdf_backend = mapping["document"]["document"].get("pdf_backend", pdf_backend)
+        converter = build_document_converter(format_hint, artifacts_path, backend, pdf_backend)
         # Docling fails (rather than truncates) a document longer than max_num_pages. Any status
         # other than SUCCESS is a failure: a PARTIAL_SUCCESS would silently drop pages.
         result = converter.convert(input_path, max_num_pages=max_pages, raises_on_error=False)
@@ -214,19 +224,25 @@ def main():
     extraction_result = extract_elements(doc, None, format_hint)
     # The quality signals describe the layout, so they are measured before the structure replaces it.
     layout_structure = measure_structure(extraction_result.elements)
-    # A LayoutError (our extractor's bug) is left to crash the worker: the parent reports it as internal.
-    try:
-        items, method = structure_layout(extraction_result.elements)
-    except NoStructure:
-        sys.exit(@NO_STRUCTURE_EXIT_CODE@)
-    if len({item.id for item in items}) != len(items):
-        Path(output_path).with_name(ERROR_FILE_NAME).write_text(method)
-        sys.exit(@REPEATED_IDS_EXIT_CODE@)
-    elements = emit_elements(to_tree(items))
     metadata = extraction_result.metadata
-    metadata["element_count"] = len(elements)
-    metadata["structure_method"] = method
-    metadata["structure"] = layout_structure
+    if mapping is not None:
+        # In place of the fallback; it exits on its own with a coded error file or a class name on stderr.
+        elements = run_document_mapping(
+            extraction_result.elements, metadata, layout_structure, job, Path(output_path).with_name(ERROR_FILE_NAME)
+        )
+    else:
+        # A LayoutError (our extractor's bug) is left to crash the worker: the parent reports it as internal.
+        try:
+            items, method = structure_layout(extraction_result.elements)
+        except NoStructure:
+            sys.exit(@NO_STRUCTURE_EXIT_CODE@)
+        if len({item.id for item in items}) != len(items):
+            Path(output_path).with_name(ERROR_FILE_NAME).write_text(method)
+            sys.exit(@REPEATED_IDS_EXIT_CODE@)
+        elements = emit_elements(to_tree(items))
+        metadata["element_count"] = len(elements)
+        metadata["structure_method"] = method
+        metadata["structure"] = layout_structure
 
     # Write output
     output_data = {"elements": elements, "metadata": metadata}
@@ -273,6 +289,110 @@ def main():
 if __name__ == "__main__":
     main()
 """.replace("@CPU_KILL_GRACE_SECONDS@", str(CPU_KILL_GRACE_SECONDS))
+
+
+def build_document_converter(format_hint: str, artifacts_path: str, html_backend: Any, pdf_backend: str) -> Any:
+    """Worker side: the Docling converter for the validated *format_hint* (pdf, docx or html).
+
+    *pdf_backend* is the mapping's `document.pdf_backend`: pypdfium2 selects PyPdfiumDocumentBackend;
+    docling_parse, the default and the fallback's, leaves Docling's own PdfFormatOption backend.
+    *html_backend* is the profile-applying backend class (html_backend.html_backend_for).
+    Docling is imported here, so only the worker, after its rlimits are set, loads it.
+    """
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.document_converter import DocumentConverter, HTMLFormatOption, PdfFormatOption
+
+    # Models come from the pre-downloaded artifacts directory; HF_HUB_OFFLINE=1 in the
+    # environment guarantees nothing is fetched from the network.
+    pdf_options = PdfPipelineOptions(artifacts_path=artifacts_path)
+    if pdf_backend == "pypdfium2":
+        from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+
+        pdf_format = PdfFormatOption(pipeline_options=pdf_options, backend=PyPdfiumDocumentBackend)
+    else:
+        pdf_format = PdfFormatOption(pipeline_options=pdf_options)
+    # Only the format the service validated is allowed, so Docling cannot sniff another one.
+    input_format = {"pdf": InputFormat.PDF, "docx": InputFormat.DOCX, "html": InputFormat.HTML}[format_hint]
+    return DocumentConverter(
+        allowed_formats=[input_format],
+        format_options={InputFormat.PDF: pdf_format, InputFormat.HTML: HTMLFormatOption(backend=html_backend)},
+    )
+
+
+def _problem_record(problem: Problem) -> dict[str, Any]:
+    """*problem* as the error file's JSON: the fields that are set; a location keeps its page even when null."""
+    record: dict[str, Any] = {}
+    for name, value in asdict(problem).items():
+        if isinstance(value, dict):
+            record[name] = {key: v for key, v in value.items() if key == "page" or v is not None}
+        elif value is not None:
+            record[name] = value
+    return record
+
+
+def run_document_mapping(
+    elements: list[dict[str, Any]],
+    metadata: dict[str, Any],
+    layout_structure: dict[str, Any],
+    job: dict[str, Any],
+    error_path: Path,
+) -> list[dict[str, Any]]:
+    """Worker side: structure the layout *elements* through the job's document mapping; return the output elements.
+
+    Runs in the Docling worker in place of the fallback structurer, on the *job* the parent sent
+    (convert_document: the mapping document, its sha256 and the structured limits; the parent
+    verified the hash). On success it completes the extractor's *metadata*: element_count,
+    structure_method "mapping", the document source record, the mapping's dropped entries after the
+    extractor's, and *layout_structure* (measured on the layout) with mapping_rows_dropped appended
+    when a table row was not read.
+
+    On a mapping problem or limit it writes *error_path* (codes, selectors and integers only) and
+    exits DOCUMENT_MAPPING_EXIT_CODE. Any other exception, a pattern that no longer compiles
+    included, is an internal error: only its class name goes to stderr and the worker exits 1, so
+    no traceback or repr, which could quote document text, reaches ConversionError or the logs.
+    """
+    document = job["mapping"]["document"]
+    error: dict[str, Any] | None = None
+    crash: str | None = None
+    try:
+        patterns = compile_patterns(document["document"])
+        result = apply_mapping(elements, document, patterns, StructuredLimits(**job["limits"]))
+        output = emit_elements(result.roots)
+    except DocumentMappingError as exc:
+        problems = [_problem_record(problem) for problem in exc.problems]
+        error = {"kind": "problems", "mapping": document["id"], "count": exc.count, "problems": problems}
+    except MappingLimitError as exc:
+        error = {"kind": "limit", "mapping": document["id"], "setting": exc.setting, "limit": exc.limit}
+    except Exception as exc:  # spec "Unexpected exceptions": the class name is all that leaves the sandbox
+        crash = type(exc).__name__
+    # Exit outside the except blocks, so the SystemExit carries no exception context.
+    if crash is not None:
+        sys.stderr.write(f"{crash}\n")
+        sys.exit(1)
+    if error is not None:
+        error_path.write_text(json.dumps(error))
+        sys.exit(DOCUMENT_MAPPING_EXIT_CODE)
+
+    metadata["dropped"] = [*metadata["dropped"], *result.dropped]
+    metadata["element_count"] = len(output)
+    metadata["structure_method"] = "mapping"
+    metadata["source"] = {
+        "kind": "document",
+        "format": document["source"]["format"],
+        "mapping": {
+            "id": document["id"],
+            "sha256": job["mapping"]["sha256"],
+            "mapping_version": document["mapping_version"],
+        },
+        "catalog_version": document.get("version"),
+        # Every node is emitted as exactly one element with an ID; a heading's own text paragraph has none.
+        "node_count": sum(1 for element in output if element["id"] is not None),
+    }
+    if result.rows_dropped:
+        layout_structure["warnings"].append("mapping_rows_dropped")
+    metadata["structure"] = layout_structure
+    return output
 
 
 def validate_artifacts_path(artifacts_path: str) -> None:
@@ -449,14 +569,17 @@ async def convert_document(
     settings: IngestionSettings,
     html_profiles: HtmlProfileRegistry,
     mappings: MappingRegistry,
+    mapping: Mapping | None = None,
 ) -> dict[str, Any]:
     """Convert a document using Docling in an isolated subprocess.
 
     The subprocess:
     1. Sets resource limits (RLIMIT_AS, RLIMIT_CPU, RLIMIT_FSIZE)
-    2. Runs Docling conversion, with the HTML profiles read from stdin
+    2. Runs Docling conversion, with the job read from stdin: the HTML profiles and, with *mapping*,
+       the mapping document, its sha256 and the structured limits (the mapping's pdf_backend applies)
     3. Calls extract_elements(), measures the layout's structure signals (metadata.structure)
-    4. Structures the layout with the fallback structurer (metadata.structure_method) and emits its nodes
+    4. Structures the layout with *mapping* (run_document_mapping) or, without one, the fallback
+       structurer (metadata.structure_method), and emits its nodes
     5. Writes result JSON to temp directory
 
     The parent reads the JSON, adds processing_time_ms and schema_version, and returns the
@@ -474,6 +597,9 @@ async def convert_document(
         HTML profiles the worker may apply; sent to it on stdin.
     mappings : MappingRegistry
         The registry whose mappings for *format_hint* the structure errors name as the remedy.
+    mapping : Mapping, optional
+        A document mapping (its hash already verified) to structure the document with, in place of
+        the fallback structurer.
 
     Returns
     -------
@@ -489,12 +615,17 @@ async def convert_document(
         When the document exceeds max_pages or the output exceeds max_extraction_length.
     ValueError
         When Docling cannot parse input of *format_hint* (the client sees the reason).
+    StructuredSourceError
+        When the document does not fit *mapping* (the message is rendered here, from codes).
+    DocumentLimitError
+        Also when the document exceeds a structured limit under *mapping*.
     NoDocumentStructureError
         When the fallback structurer finds no controls in the document.
     RepeatedControlIdsError
         When the controls the fallback structurer found repeat an ID.
     ConversionError
-        When subprocess fails (non-zero exit code), including on a malformed layout.
+        When subprocess fails (non-zero exit code), including on a malformed layout or a malformed
+        mapping error file.
     """
     limits = _WorkerLimits(
         "Docling",
@@ -505,20 +636,30 @@ async def convert_document(
         settings.rlimit_cpu,
         "RLIMIT_CPU",
     )
+    job: dict[str, Any] = {"html_profiles": [profile.to_json() for profile in html_profiles.profiles]}
+    structured_limits = StructuredLimits.from_settings(settings)
+    if mapping is not None:
+        job["mapping"] = {"document": mapping.document, "sha256": mapping.sha256}
+        job["limits"] = asdict(structured_limits)
     result = await _run_worker(
         _WORKER_SCRIPT,
         input_path,
         [format_hint, *_rlimits(limits, settings), settings.docling_artifacts_path, str(settings.max_pages)],
         limits,
         settings,
-        stdin_data=json.dumps([profile.to_json() for profile in html_profiles.profiles]).encode(),
+        stdin_data=json.dumps(job).encode(),
     )
     if result.returncode == PAGE_LIMIT_EXIT_CODE:
         raise DocumentLimitError(f"Document exceeds the maximum of {settings.max_pages} pages")
+    # Each structure exit is accepted only from the structurer that can produce it; any other is internal.
+    if mapping is not None:
+        if result.returncode == DOCUMENT_MAPPING_EXIT_CODE and result.error_file is not None:
+            others = [mapping_id for mapping_id in mappings.ids(mapping.format) if mapping_id != mapping.id]
+            raise _document_mapping_error(result.error_file, mapping, others, structured_limits)
     # The format is the one this service validated, never anything the worker wrote.
-    if result.returncode == NO_STRUCTURE_EXIT_CODE:
+    elif result.returncode == NO_STRUCTURE_EXIT_CODE:
         raise NoDocumentStructureError(format_hint, mappings.ids(format_hint))
-    if result.returncode == REPEATED_IDS_EXIT_CODE:
+    elif result.returncode == REPEATED_IDS_EXIT_CODE:
         raise RepeatedControlIdsError(format_hint, _guessed_method(result.error_file), mappings.ids(format_hint))
     if result.returncode == INPUT_PARSE_EXIT_CODE:
         raise _parse_error(result.error_file, format_hint)
@@ -590,6 +731,140 @@ def _input_error(error_file: bytes, mapping: Mapping) -> ValueError:
         return StructuredSourceError(mapping.id, problems, locations, count)
     except (ValueError, KeyError, TypeError) as exc:
         raise ConversionError(f"The structured worker wrote a malformed error file ({exc})") from exc
+
+
+# The closed set of document mapping problem codes (document_mapping.Problem): for each, the selector kind
+# it names (None: no selector) and its other fields.
+_PROBLEM_SHAPES: dict[str, tuple[str | None, frozenset[str]]] = {
+    "heading_rule_unmatched": ("headings", frozenset({"total"})),
+    "table_rule_unmatched": ("tables", frozenset({"total"})),
+    "table_rule_no_rows": ("tables", frozenset({"location"})),
+    "line_rule_unmatched": ("lines", frozenset({"total"})),
+    "duplicate_id": (None, frozenset({"location", "other"})),
+    "missing_prefix_parent": ("parent", frozenset({"location"})),
+    "prefix_rule_unmatched": ("parent", frozenset()),
+    "group_without_children": (None, frozenset({"location"})),
+    "parent_without_title": (None, frozenset({"location"})),
+    "too_deep": (None, frozenset({"location"})),
+}
+# The parent's own templates; only validated selectors, integers and the mapping's format fill them.
+_PROBLEM_MESSAGES = {
+    "heading_rule_unmatched": "{selector} matched none of the {total} headings in this {format} document.",
+    "table_rule_unmatched": "{selector} selected none of the {total} tables in this {format} document.",
+    "table_rule_no_rows": "{selector} selected the table at {location}, but read no row from it: no body row has an "
+    "ID matching the column pattern and a title or text.",
+    "line_rule_unmatched": "{selector} matched none of the {total} text lines in this {format} document.",
+    "duplicate_id": "The node at {location} has the same ID as the node at {other}.",
+    "missing_prefix_parent": "The node at {location} has no parent: {selector} cuts its ID to a prefix that no node "
+    "has.",
+    "prefix_rule_unmatched": "No node ID contains the separator of {selector}, so no node nests under another.",
+    "group_without_children": "The group at {location} has no children.",
+    "parent_without_title": "The node at {location} has children but no title.",
+    "too_deep": f"The node at {{location}} is nested deeper than {MAX_DEPTH} levels.",
+}
+_PROBLEM_REMEDY = "Check the source against the mapping's release, or use another mapping for {format}: {others}."
+_SELECTOR = re.compile(r"document\.(headings|lines|parent|tables\[\d{1,2}\])", re.ASCII)
+# A location's fields besides page: a layout heading, a table, a table's body row, or a text line.
+_LOCATION_ANCHORS = (frozenset({"heading"}), frozenset({"table"}), frozenset({"table", "row"}), frozenset({"line"}))
+_LIMIT_MESSAGES = {
+    "max_structured_nodes": "The document has more nodes and unread table rows than MAX_STRUCTURED_NODES ({limit}) "
+    "under mapping {mapping}. Raise MAX_STRUCTURED_NODES, or check that the mapping's selectors pick only the "
+    "catalog's headings, tables and lines.",
+    "max_id_length": "A node ID read from the document is longer than MAX_ID_LENGTH ({limit}) characters under "
+    "mapping {mapping}. Raise MAX_ID_LENGTH, or check the mapping's ID patterns against the source.",
+    "max_cell_length": "A title, text or property value read from the document is longer than MAX_CELL_LENGTH "
+    "({limit}) characters under mapping {mapping}. Raise MAX_CELL_LENGTH, or check that the mapping's title, text "
+    "and property columns match the source.",
+}
+
+
+def _is_count(value: Any) -> bool:
+    """A non-negative JSON integer (bool is an int subclass, and is not one)."""
+    return type(value) is int and value >= 0
+
+
+def _location(value: Any) -> Location:
+    """A problem's location from the error file: a page (an integer or null) and one anchor."""
+    if not isinstance(value, dict) or "page" not in value or frozenset(value) - {"page"} not in _LOCATION_ANCHORS:
+        raise ValueError("bad location fields")
+    if not (value["page"] is None or _is_count(value["page"])) or not all(
+        _is_count(v) for key, v in value.items() if key != "page"
+    ):
+        raise ValueError("bad location value")
+    return Location(**value)
+
+
+def _document_mapping_error(
+    error_file: bytes, mapping: Mapping, others: Sequence[str], limits: StructuredLimits
+) -> ValueError:
+    """The client-facing error for the Docling worker's document mapping error file.
+
+    Returns StructuredSourceError (subject "document") or DocumentLimitError; raises
+    ConversionError on any content outside the closed format (spec "Errors out of the sandbox").
+    The worker parsed an untrusted document, so the file is untrusted too: only the codes, the
+    selectors *mapping* declares and non-negative integers are accepted, a limit only with the
+    value *limits* (the job's) gives it, and the messages are this module's templates. *others*
+    are the other mappings for the format, named in the remedy.
+    """
+    spec = mapping.document["document"]
+    declared = {"document.parent", *(f"document.{key}" for key in ("headings", "lines") if key in spec)}
+    declared.update(f"document.tables[{t}]" for t in range(len(spec.get("tables", []))))
+    remedy = _PROBLEM_REMEDY.format(format=mapping.format, others=", ".join(others) or "none")
+    try:
+        if len(error_file) > _MAX_ERROR_FILE_BYTES:
+            raise ValueError("too large")
+        error = json.loads(error_file.decode())
+        if not isinstance(error, dict) or error.get("mapping") != mapping.id:
+            raise ValueError("not an object for this mapping")
+        if error.get("kind") == "limit":
+            if set(error) != {"kind", "mapping", "setting", "limit"} or not _is_count(error["limit"]):
+                raise ValueError("bad limit fields")
+            template = _LIMIT_MESSAGES.get(error["setting"]) if isinstance(error["setting"], str) else None
+            if template is None:
+                raise ValueError("unknown limit setting")
+            if error["limit"] != getattr(limits, error["setting"]):
+                raise ValueError("limit differs from the configured one")
+            # The converter's limit error, as for structured sources: the service reports it as RESOURCE_EXHAUSTED.
+            return DocumentLimitError(template.format(limit=error["limit"], mapping=mapping.id))
+        if error.get("kind") != "problems" or set(error) != {"kind", "mapping", "count", "problems"}:
+            raise ValueError("unknown kind or fields")
+        count, listed = error["count"], error["problems"]
+        if not _is_count(count) or not isinstance(listed, list) or not listed:
+            raise ValueError("bad count or problem list")
+        if len(listed) != min(count, MAX_LISTED_PROBLEMS):
+            raise ValueError("count does not match the problem list")
+        problems: list[str] = []
+        locations: list[str] = []
+        for problem in listed:
+            code = problem.get("code") if isinstance(problem, dict) else None
+            shape = _PROBLEM_SHAPES.get(code) if isinstance(code, str) else None
+            if shape is None:
+                raise ValueError("unknown problem code")
+            kind, fields = shape
+            if set(problem) != {"code", *fields, *(("selector",) if kind else ())}:
+                raise ValueError("bad problem fields")
+            values: dict[str, Any] = {"format": mapping.format}
+            if kind is not None:
+                selector = problem["selector"]
+                matched = _SELECTOR.fullmatch(selector) if isinstance(selector, str) else None
+                if matched is None or not matched.group(1).startswith(kind) or selector not in declared:
+                    raise ValueError("selector not declared by the mapping")
+                values["selector"] = selector
+            if "total" in fields:
+                if not _is_count(problem["total"]):
+                    raise ValueError("bad total")
+                values["total"] = problem["total"]
+            for name in ("location", "other"):
+                if name in fields:
+                    values[name] = str(_location(problem[name]))
+            problems.append(_PROBLEM_MESSAGES[problem["code"]].format(**values))
+            locations.append(values.get("location", "document"))
+    except (ValueError, RecursionError) as exc:
+        # A UnicodeDecodeError's message names the offending byte, so it gets a generic reason.
+        reason = "not UTF-8" if isinstance(exc, UnicodeDecodeError) else str(exc)
+        # From None: a JSONDecodeError carries the whole file in its doc attribute.
+        raise ConversionError(f"The Docling worker wrote a malformed document mapping error file ({reason})") from None
+    return StructuredSourceError(mapping.id, problems, locations, count, subject="document", remedy=remedy)
 
 
 async def convert_structured(input_path: str, mapping: Mapping, settings: IngestionSettings) -> dict[str, Any]:

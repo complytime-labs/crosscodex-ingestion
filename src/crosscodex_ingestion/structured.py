@@ -73,28 +73,45 @@ class StructuredLimits:
 
 
 class StructuredSourceError(ValueError):
-    """The source does not fit its mapping. A ValueError: the message is safe and actionable for the client."""
+    """The source does not fit its mapping. A ValueError: the message is safe and actionable for the client.
 
-    def __init__(self, mapping_id: str, problems: list[str], locations: list[str], count: int) -> None:
+    *subject* names the input in the messages: "source" for a structured source, "document" for a document
+    read through a document mapping, whose problems quote no document text. *remedy*, if given, ends the
+    message once and each problem in `details`.
+    """
+
+    def __init__(
+        self,
+        mapping_id: str,
+        problems: list[str],
+        locations: list[str],
+        count: int,
+        *,
+        subject: str = "source",
+        remedy: str | None = None,
+    ) -> None:
         self.mapping_id = mapping_id
+        self.subject = subject
+        self.remedy = remedy
         self.problems = problems
         # Where each listed problem is: a JSON path, "row 37", 'sheet "x" row 37', "header row" or "source".
         # Built only from the mapping and positions, never from source values.
         self.locations = locations
         self.count = count
         if count == 1:
-            message = f"Problem in source (mapping {mapping_id}): {problems[0]}"
+            message = f"Problem in {subject} (mapping {mapping_id}): {problems[0]}"
         else:
             shown = f"; the first {len(problems)}:" if count > len(problems) else ":"
             listed = " ".join(f"{n}) {p}" for n, p in enumerate(problems, start=1))
-            message = f"{count} problems in source (mapping {mapping_id}){shown} {listed}"
-        super().__init__(message)
+            message = f"{count} problems in {subject} (mapping {mapping_id}){shown} {listed}"
+        super().__init__(message if remedy is None else f"{message} {remedy}")
 
     @property
     def details(self) -> dict[str, str]:
         """Error.details for the client: mapping, count, problem.1 .. problem.N and location.1 .. location.N."""
         details = {"mapping": self.mapping_id, "count": str(self.count)}
-        details.update({f"problem.{n}": p for n, p in enumerate(self.problems, start=1)})
+        suffix = "" if self.remedy is None else f" {self.remedy}"
+        details.update({f"problem.{n}": p + suffix for n, p in enumerate(self.problems, start=1)})
         details.update({f"location.{n}": loc for n, loc in enumerate(self.locations, start=1)})
         return details
 
@@ -104,10 +121,19 @@ class StructuredSourceError(ValueError):
         The problems quote the caller's data; only the caller (through GetDocument) gets them.
         """
         what = "Problem" if self.count == 1 else f"{self.count} problems"
-        message = (
-            f"{what} in source (mapping {self.mapping_id}) at {', '.join(self.locations)}; source values are "
-            "withheld here, the document's error has the full message."
-        )
+        if self.subject == "document":
+            # A document location ("page 1, heading 1") holds commas, so locations are separated by
+            # semicolons; a problem about the whole document (location "document") names none.
+            places = "; ".join(loc for loc in self.locations if loc != "document")
+            message = (
+                f"{what} in document (mapping {self.mapping_id}){f' at {places}' if places else ''}. Document "
+                "problems quote no document text; the document's error has the full message."
+            )
+        else:
+            message = (
+                f"{what} in source (mapping {self.mapping_id}) at {', '.join(self.locations)}; source values are "
+                "withheld here, the document's error has the full message."
+            )
         details = {"mapping": self.mapping_id, "count": str(self.count)}
         details.update({f"location.{n}": loc for n, loc in enumerate(self.locations, start=1)})
         return message, details
