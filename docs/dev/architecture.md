@@ -69,7 +69,8 @@ gRPC Request → Dispatch → Worker → [Converter → Extractor | Structured] 
 - `quality.py`: Measures structure signals (`metadata.structure`) from the extracted elements
 - `html_profile.py`, `html_profiles/`: Load, validate and register HTML profiles at startup; the packaged profiles are the `*.yaml` files in `html_profiles/` (maintainer notes: [docs/html-profiles.md](../html-profiles.md))
 - `fallback.py`: The fallback structurer for documents: a Python port of crosscodex's Go cascade (heading, table and pattern tiers, then clause decomposition) over the extractor's layout, producing `structured.TreeNode`s that `structured.emit_elements` writes out. Design: [docs/output-schema.md](../output-schema.md#14-document-structure)
-- `mapping.py`: Loads, validates and registers structured-source mappings at startup
+- `mapping.py`: Loads, validates and registers mappings (structured and document) at startup, compiling every document pattern with RE2
+- `document_mapping.py`: Reads the repaired layout through a document mapping into `structured.TreeNode`s, in the Docling worker (design: "Document mappings" below)
 - `structured.py`: Reads JSON, CSV and XLSX through a mapping into elements, in the structured worker subprocess (design: [docs/structured-sources.md](../structured-sources.md))
 
 **Supporting Modules:**
@@ -107,6 +108,57 @@ Its result goes through the same `emit_elements` as structured sources, so one o
   1.4 rejects a childless section. The goldens are corrected the same way. (2) Items carry a `page`, which
   Go has no field for. (3) An empty layout is "no structure" here, as for any layout no tier can use.
 
+## Document mappings
+
+A document (PDF, DOCX, HTML, TXT) named with a mapping is structured by `document_mapping.apply_mapping` instead
+of the fallback. It runs in the same place: the Docling worker, after `extract_elements` (so after layout
+repair) and `quality.measure_structure`, and its tree goes through `structured.emit_elements`. It builds
+`TreeNode`s itself and does not reuse `structured.build_tree`, which reads the `rows`/`nodes` spec and quotes
+IDs in its messages. Semantics are in the mapping schema's descriptions and the README.
+
+- **Routing.** `json | csv | xlsx` mappings go to `convert_structured`. A document mapping takes the ordinary
+  fetch, sniff and validate path; the validated format must equal the mapping's, else `INVALID_ARGUMENT`
+  (`worker.py`). The parent passes `{html_profiles, mapping: {document, sha256}, limits}` to the worker on
+  stdin. The parent already verified the hash, so the worker does not re-hash.
+- **Backend per mapping.** `document.pdf_backend` picks the PDF converter: `docling_parse` (Docling's
+  default) or `pypdfium2`. The default stays global because a switch regresses other PDFs. Measured on every
+  committed PDF fixture plus the full CPG and SP 800-53B: SP 800-53B rows with unreadable baselines go from 31
+  to 194 (columns merge), the 53B excerpt's rejoins from 2 to 0, the 800-53r5 excerpt loses a real heading under
+  the fallback, and CPG gains spurious controls. The other side: `docling_parse` loses inter-word spaces in
+  the ASVS PDF (213 of 345 texts equal the JSON release after whitespace collapse; `pypdfium2` gives 299
+  after quote and dash folds) and lets 5 rows' text drift into the next row. So ASVS declares `pypdfium2`
+  and 53B keeps the default. The backend is inside the hashed mapping, so it is attested without a new output
+  field.
+- **RE2.** Every pattern compiles with `google-re2` (`re2` module), UTF-8, `max_mem` 8 MiB (`PATTERN_MAX_MEM`),
+  at most 512 characters (`MAX_PATTERN_LENGTH`), full match, so matching is linear on untrusted text.
+  `log_errors` is off so pattern text never reaches stderr. The registry compiles at load and refuses to start
+  on any pattern error, naming the file and field path only; the worker compiles again and treats a failure
+  as an internal error. If `re2` cannot be imported, every mapping load fails.
+- **Folds are a closed set** (`whitespace`, `quotes`, `dashes`), applied before matching. There are no
+  replacement rules: they would let a mapping rewrite requirement text.
+- **Layout repair cannot be disabled** by a mapping: its repair is fixed per release (a knob would break
+  reproducibility).
+- **Coded error channel.** A mapping problem or limit exits with `DOCUMENT_MAPPING_EXIT_CODE = 7` and the
+  worker writes `error.json`: `{"kind": "problems", "mapping", "count", "problems": [{code, selector, ...integers}]}`
+  or `{"kind": "limit", "mapping", "setting", "limit"}`. `converter._document_mapping_error` validates it
+  strictly: known `kind`, `mapping` equal to the job's, `code` from the closed set (`_PROBLEM_SHAPES`),
+  `selector` matching `^document\.(headings|lines|parent|tables\[\d{1,2}\])$` and declared by the parent's
+  own copy of the mapping, every other value a non-negative integer, and exactly `min(count, 20)` problems
+  listed. The parent renders the messages from its own templates (`_PROBLEM_MESSAGES`) and raises
+  `StructuredSourceError` (`INVALID_ARGUMENT`) or `StructuredLimitError` (`RESOURCE_EXHAUSTED`); anything
+  else is an internal error. Locations are integers (`page`, `heading` or `table`, `row` or `line`).
+- **Scope of the no-document-text rule (R6).** It covers this channel: nothing a compromised worker writes
+  there can put document text in a client message, log line or audit record. Two older channels shared by
+  every conversion are unchanged: a crashed worker's raw stderr in internal-error logs, and exit 4's parse
+  reason of up to 200 characters. An unexpected exception in the mapping step writes only its class name.
+- **Unreadable rows are dropped and reported**, not guessed. `dropped` entries from a mapping name selectors
+  (`document.tables[0]`, `document.drop.sections[1]`), never document text. A group left childless only by
+  unreadable rows is removed with a `heading` entry (crosscodex rejects empty groups); a childless group
+  without such drops is the `group_without_children` problem.
+- **Acceptance.** `task test:acceptance` runs the full-document comparison against the publishers' structured
+  releases (downloads the ASVS PDF, which is not committed); the pinned expectations are in
+  `tests/fixtures/layout/`.
+
 ## Layout repair
 
 `layout_repair.py` repairs PDF layout inside `extractor.py`, before the structurer sees it. The worker runs
@@ -123,7 +175,7 @@ in this order, and the order matters:
 4. **Fallback** (`fallback.structure_layout`): reads the layout. Of the cell model only `row_pages` is read
    today (here and by step 3). The table tier gives each control its row's page from `row_pages` when the
    list aligns with the rows (header plus every body row), else the table's page. `cells` and `header_rows`
-   are for phase 3's document mappings (issue #38); nothing reads them yet. None of the three reaches the
+   are read only by document mappings (`document_mapping.py`, "Document mappings" below). None of the three reaches the
    output: `structured.emit_elements` builds output elements from the structure tree, not from layout
    elements.
 
