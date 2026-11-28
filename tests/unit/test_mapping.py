@@ -468,6 +468,45 @@ class TestDocumentMapping:
 
         assert _load_doc(tmp_path, _doc(document={"headings": heading})).is_document
 
+    @pytest.mark.parametrize(
+        ("match", "line", "groups"),
+        [
+            (r"(?P<id>\d+)", "7", {"id": "7"}),
+            (r"(?P<id>\d+) (?P<text>.+)", "7 words", {"id": "7", "text": "words"}),
+            (r"(?P<title>[A-Z]+) (?P<id>\d+)", "ABC 7", {"title": "ABC", "id": "7"}),
+            (r"(?P<id>\d+) (?P<title>\w+) (?P<text>.+)", "7 a b", {"id": "7", "title": "a", "text": "b"}),
+        ],
+        ids=["id-only", "id-text", "title-id", "all-three"],
+    )
+    def test_lines_match_accepts_id_with_optional_title_and_text(self, tmp_path, match, line, groups):
+        mapping = _load_doc(tmp_path, _doc(document={"lines": {"match": match}}))
+
+        assert mapping.patterns["document.lines.match"].fullmatch(line).groupdict() == groups
+
+    def test_lines_alone_is_enough(self, tmp_path):
+        document = _doc(document={"lines": {"match": r"(?P<id>\d+) (?P<text>.+)"}}, drop=("headings", "tables"))
+
+        assert _load_doc(tmp_path, document).is_document
+
+    @pytest.mark.parametrize("count", [1, 16])
+    def test_drop_lists_at_bounds_load(self, tmp_path, count):
+        drop = {"sections": [f"Appendix {i}" for i in range(count)], "print_artifacts": [r"Page \d+"] * count}
+
+        mapping = _load_doc(tmp_path, _doc(document={"drop": drop}))
+
+        assert f"document.drop.sections[{count - 1}]" in mapping.patterns
+        assert f"document.drop.print_artifacts[{count - 1}]" in mapping.patterns
+
+    def test_drop_with_only_one_list_loads(self, tmp_path):
+        assert _load_doc(tmp_path, _doc(document={"drop": {"print_artifacts": [r"Page \d+"]}})).is_document
+
+    def test_drop_patterns_are_full_matches_without_groups(self, tmp_path):
+        mapping = _load_doc(tmp_path, _doc(document={"drop": {"sections": [r"Appendix (?:A|B)"]}}))
+
+        pattern = mapping.patterns["document.drop.sections[0]"]
+        assert pattern.fullmatch("Appendix B") is not None
+        assert pattern.fullmatch("Appendix B and more") is None
+
     def test_compile_patterns_runs_on_a_bare_document_block(self):
         patterns = compile_patterns(DOC["document"])
 
@@ -526,8 +565,56 @@ REJECTED = {
         "document.parent.id_prefix.separator",
     ),
     "no-headings-tables-or-lines": (lambda: _doc(drop=("headings", "tables")), "document"),
-    "lines-not-yet-accepted": (lambda: _doc(document={"lines": {"match": r"(?P<id>\d+) (?P<text>.+)"}}), "lines"),
-    "drop-not-yet-accepted": (lambda: _doc(document={"drop": {"sections": ["A"]}}), "drop"),
+    "lines-without-match": (lambda: _doc(document={"lines": {}}), "document.lines"),
+    "lines-unknown-key": (
+        lambda: _doc(document={"lines": {"match": r"(?P<id>\d+)", "multiline": True}}),
+        "document.lines",
+    ),
+    "lines-without-id-group": (
+        lambda: _doc(document={"lines": {"match": r"(?P<text>.+)"}}),
+        "document.lines.match",
+    ),
+    "lines-extra-named-group": (
+        lambda: _doc(document={"lines": {"match": r"(?P<id>\d+) (?P<body>.+)"}}),
+        "document.lines.match",
+    ),
+    "lines-unnamed-group": (
+        lambda: _doc(document={"lines": {"match": r"(?P<id>\d+) (.+)"}}),
+        "document.lines.match",
+    ),
+    "lines-backreference": (
+        lambda: _doc(document={"lines": {"match": r"(?P<id>\d+) (?P<text>.+)\1"}}),
+        "document.lines.match",
+    ),
+    "drop-empty": (lambda: _doc(document={"drop": {}}), "document.drop"),
+    "drop-unknown-key": (lambda: _doc(document={"drop": {"headers": ["A"]}}), "document.drop"),
+    "drop-sections-empty-list": (lambda: _doc(document={"drop": {"sections": []}}), "document.drop.sections"),
+    "drop-17-sections": (lambda: _doc(document={"drop": {"sections": ["A"] * 17}}), "document.drop.sections"),
+    "drop-print-artifacts-empty-list": (
+        lambda: _doc(document={"drop": {"print_artifacts": []}}),
+        "document.drop.print_artifacts",
+    ),
+    "drop-17-print-artifacts": (
+        lambda: _doc(document={"drop": {"print_artifacts": ["A"] * 17}}),
+        "document.drop.print_artifacts",
+    ),
+    "drop-section-capturing-group": (
+        lambda: _doc(document={"drop": {"sections": ["A", r"(Appendix) .*"]}}),
+        "document.drop.sections[1]",
+    ),
+    "drop-print-artifact-named-group": (
+        lambda: _doc(document={"drop": {"print_artifacts": [r"(?P<id>Page) \d+"]}}),
+        "document.drop.print_artifacts[0]",
+    ),
+    "drop-print-artifact-lookahead": (
+        lambda: _doc(document={"drop": {"print_artifacts": [r"Page(?= 1)"]}}),
+        "document.drop.print_artifacts[0]",
+    ),
+    "drop-section-513-characters": (
+        lambda: _doc(document={"drop": {"sections": ["a" * 513]}}),
+        "document.drop.sections[0]",
+    ),
+    "drop-section-non-string": (lambda: _doc(document={"drop": {"sections": [5]}}), "document.drop.sections[0]"),
     "no-tables-entries": (lambda: _doc(document={"tables": []}), "document.tables"),
     "17-table-entries": (
         lambda: _doc(document={"tables": [{"columns": list(COLUMNS_BASE)}] * 17}),
@@ -716,6 +803,24 @@ class TestDocumentMappingRejected:
             load_mapping_file(path)
 
         assert field_path in str(exc_info.value)
+        assert "SECRETWORD" not in str(exc_info.value)
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            {"lines": {"match": "(?P<id>SECRETWORD)(?P<body>x)"}},
+            {"drop": {"sections": ["SECRETWORD", "(SECRETWORD)"]}},
+            {"drop": {"print_artifacts": ["SECRETWORD"] * 17}},
+            {"drop": {"sections": ["SECRETWORD"], "extra": ["SECRETWORD"]}},
+        ],
+        ids=["lines-group", "section-group", "17-artifacts", "unknown-drop-key"],
+    )
+    def test_lines_and_drop_errors_never_quote_the_pattern(self, tmp_path, block):
+        path = _write(tmp_path, "example-1.0-pdf.yaml", yaml.safe_dump(_doc(document=block)))
+
+        with pytest.raises(MappingError) as exc_info:
+            load_mapping_file(path)
+
         assert "SECRETWORD" not in str(exc_info.value)
 
     def test_failing_pattern_leaks_nothing_to_stderr_or_the_exception_chain(self, tmp_path, capfd):

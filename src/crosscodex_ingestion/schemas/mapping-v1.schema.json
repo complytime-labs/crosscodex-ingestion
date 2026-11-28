@@ -240,13 +240,13 @@
       "minLength": 1
     },
     "document": {
-      "description": "Document sources (PDF, DOCX, HTML, TXT): which headings and tables become nodes, and how a node finds its parent.",
+      "description": "Document sources (PDF, DOCX, HTML, TXT): which headings, tables and lines become nodes, what is dropped, and how a node finds its parent.",
       "type": "object",
       "required": ["parent"],
       "allOf": [
         {
-          "description": "document needs at least one of 'headings' and 'tables'",
-          "anyOf": [{ "required": ["headings"] }, { "required": ["tables"] }]
+          "description": "document needs at least one of 'headings', 'tables' and 'lines'",
+          "anyOf": [{ "required": ["headings"] }, { "required": ["tables"] }, { "required": ["lines"] }]
         }
       ],
       "additionalProperties": false,
@@ -280,6 +280,40 @@
           "minItems": 1,
           "maxItems": 16,
           "items": { "$ref": "#/$defs/table_shape" }
+        },
+        "lines": {
+          "description": "Numbered lines in running text (paragraphs and list items) that become nodes.",
+          "type": "object",
+          "required": ["match"],
+          "additionalProperties": false,
+          "properties": {
+            "match": {
+              "description": "RE2 full match over one folded line. Capture groups: the named group 'id' and optionally 'title' and 'text'; any other group must be non-capturing (?:...).",
+              "$ref": "#/$defs/re2_pattern"
+            }
+          }
+        },
+        "drop": {
+          "description": "Layout to remove before reading. 'drop' needs at least one of 'sections' and 'print_artifacts'.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "sections": {
+              "description": "1 to 16 RE2 full-match patterns over a heading's folded text, with no capturing group. A matching heading is removed with what follows it, up to the next heading that matches 'headings.match' or a 'sections' pattern, or up to the next heading of any kind when 'headings' is absent.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": { "$ref": "#/$defs/re2_pattern" }
+            },
+            "print_artifacts": {
+              "description": "1 to 16 RE2 full-match patterns over one folded line, with no capturing group. A matching line is removed.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": { "$ref": "#/$defs/re2_pattern" }
+            }
+          }
         },
         "parent": {
           "description": "document.parent needs exactly one of 'id_prefix' and 'nearest_heading'",

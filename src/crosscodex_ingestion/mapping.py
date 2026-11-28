@@ -32,6 +32,8 @@ RE2_MISSING = (
 )
 # Capture groups each pattern key must define, exactly (anything else must be non-capturing).
 _HEADINGS_GROUPS = ("id", "title")
+_LINES_REQUIRED = ("id",)
+_LINES_OPTIONAL = ("title", "text")
 # jsonschema messages that quote the offending instance; they can carry pattern text, so the schema's own
 # "description" of the failed rule is reported instead.
 _ECHOING_VALIDATORS = frozenset(
@@ -185,16 +187,21 @@ def compile_patterns(document: dict[str, Any]) -> dict[str, Any]:
     options.max_mem = PATTERN_MAX_MEM
     options.log_errors = False  # RE2 would otherwise write the failing pattern to stderr
 
-    sources: list[tuple[str, str, tuple[str, ...]]] = []
+    sources: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = []
     if "headings" in document:
-        sources.append(("document.headings.match", document["headings"]["match"], _HEADINGS_GROUPS))
+        sources.append(("document.headings.match", document["headings"]["match"], _HEADINGS_GROUPS, ()))
+    if "lines" in document:
+        sources.append(("document.lines.match", document["lines"]["match"], _LINES_REQUIRED, _LINES_OPTIONAL))
+    for key in ("sections", "print_artifacts"):
+        for i, text in enumerate(document.get("drop", {}).get(key, [])):
+            sources.append((f"document.drop.{key}[{i}]", text, (), ()))
     for t, shape in enumerate(document.get("tables", [])):
         for c, column in enumerate(shape["columns"]):
             if "pattern" in column:
-                sources.append((f"document.tables[{t}].columns[{c}].pattern", column["pattern"], ()))
+                sources.append((f"document.tables[{t}].columns[{c}].pattern", column["pattern"], (), ()))
 
     compiled: dict[str, Any] = {}
-    for path, text, groups in sources:
+    for path, text, required, optional in sources:
         if len(text) > MAX_PATTERN_LENGTH:
             raise MappingError(f"{path}: the pattern has {len(text)} characters; the limit is {MAX_PATTERN_LENGTH}.")
         try:
@@ -208,11 +215,16 @@ def compile_patterns(document: dict[str, Any]) -> dict[str, Any]:
                 f"{path}: the pattern does not compile with RE2 within its {PATTERN_MAX_MEM >> 20} MiB limit "
                 "(invalid, unsupported such as backreferences or lookaround, or too large)."
             )
-        if set(pattern.groupindex) != set(groups) or pattern.groups != len(groups):
-            wanted = " and ".join(f"'{g}'" for g in groups) or "none"
+        names = set(pattern.groupindex)
+        if not set(required) <= names <= set(required) | set(optional) or pattern.groups != len(names):
+            named = " and ".join(f"'{g}'" for g in required) or "none"
+            wanted = (
+                f"the named group {named} and optionally " + " and ".join(f"'{g}'" for g in optional)
+                if optional
+                else f"exactly the named groups {named}"
+            )
             raise MappingError(
-                f"{path}: the pattern must capture exactly the named groups {wanted}; "
-                "write any other group as non-capturing (?:...)."
+                f"{path}: the pattern must capture {wanted}; write any other group as non-capturing (?:...)."
             )
         compiled[path] = pattern
     return compiled
