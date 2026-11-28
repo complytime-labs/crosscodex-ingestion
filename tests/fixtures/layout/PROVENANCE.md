@@ -1,24 +1,29 @@
 # Provenance of the layout-repair fixtures
 
 Each case directory holds a DoclingDocument captured from an excerpt PDF in `tests/fixtures/documents/`
-(`docling.json`, from `export_to_dict()`) and the Markdown Docling exported with it (`export.md`).
+(`docling.json`, from `export_to_dict()`) and the Markdown Docling exported with it (`export.md`). A case
+read through a document mapping also holds `capture.json`, `{"pdf_backend": ...}`, the PDF backend it was
+captured with; a spec fails unless that is its mapping's `document.pdf_backend`.
 `tests/unit/test_layout_fixtures.py` reloads them with `DoclingDocument.model_validate` and runs the
 extractor's layout repair on them, so the specs need docling-core but no converter or models. Licences and
 source URLs are in `tests/fixtures/documents/NOTICE`.
 
 ## Capture
 
-- Docling 2.148.0 (docling-core 2.106.0, docling-ibm-models 4.0.4, docling-parse 7.24.2), as pinned in
-  `uv.lock`; models from `task test:models`. Captured 2026-11-26 at ingestion commit `badb937`.
+- Docling 2.148.0 (docling-core 2.106.0, docling-ibm-models 4.0.4, docling-parse 7.24.2, pypdfium2 5.14.0), as
+  pinned in `uv.lock`; models from `task test:models`. Captured 2026-11-26 at ingestion commit `badb937`; the
+  three document-mapping cases on 2026-11-27 at `5cfd12e`.
 - Command, from the repository root:
 
   ```sh
   DOCLING_ARTIFACTS_PATH=<models dir> uv run python tests/fixtures/layout/capture/capture_docling.py \
-    tests/fixtures/documents/<case>.pdf tests/fixtures/layout/<case>
+    [--pdf-backend docling_parse|pypdfium2] tests/fixtures/documents/<case>.pdf tests/fixtures/layout/<case>
   ```
 
-- `capture/capture_docling.py` converts as the PDF path of `converter._WORKER_SCRIPT` does: a
-  `DocumentConverter` allowed only PDF, with `PdfPipelineOptions(artifacts_path=...)`. It does not pass the
+- `capture/capture_docling.py` converts with the worker's own `converter.build_document_converter("pdf", ...)`:
+  a `DocumentConverter` allowed only PDF, with `PdfPipelineOptions(artifacts_path=...)` and, with
+  `--pdf-backend pypdfium2`, `PyPdfiumDocumentBackend` (the default, `docling_parse`, is Docling's own and
+  the fallback's). The four layout-repair cases were captured with the default. It does not pass the
   worker's `max_num_pages`, which only rejects long documents and does not change a conversion. Like the
   worker, it runs with `HF_HUB_OFFLINE=1` (it sets that itself before importing Docling).
 - Docling's output was reproducible: two conversions of the full ASVS and CPG PDFs, from the earlier probe
@@ -32,6 +37,9 @@ source URLs are in `tests/fixtures/documents/NOTICE`.
 | `cisa-cpg-2.0-excerpt` | CPG 2.0 pages 24-31 (source `44ace92a…9f85e`) | `d23ae0c1d570e934e2b994a8c2cbeaebdfe60d091cee8057cc58e25342c21cc8` | the `CISA` logo text on 29-31; `OUTCOME` and `RECOMMENDED ACTION` in the top margin on 24, 26 and 27 and mid-page elsewhere; the `COST`/`IMPACT`/`EASE OF IMPLEMENTATION` tables on 27 and 28, the same header with headings between |
 | `nist-sp800-53b-excerpt` | SP 800-53B pages 65-68 (source `8a9dae90…e02fa`) | `67b0d19d16b0522b744cc923b4f9de913ec0914e71ff2c948bbd307f7624ec89` | the SI baseline table over 65-67, a 3-part chain with a repeated 2-row header; its continuation on 68, whose header Docling reads differently; an underscore rule in the margin of every page |
 | `nist-sp800-171r3-excerpt` | the existing `nist-sp800-171r3-excerpt.pdf` (SP 800-171r3 pages 13-17) | `61f5d194715293bb7debdc5d8efc8285ca9f9593a3e0abbba2799a231bbbb07b` | a document with no split tables and no unlabelled running text |
+| `owasp-asvs-5.0.0-mapping-excerpt` (pypdfium2) | ASVS 5.0.0 pages 33-38 (source `f3e9a2f1…d30c6`) | `cdbdb77307a54b291ddda67c98ecd6e2bc3d8ea6942e542131de413f6c077ff6` | all of chapter V3 (8 groups, 31 requirements), read through `owasp-asvs-5.0.0-pdf`. A chapter whose first page holds no row of the previous chapter and whose last page holds no heading of the next: on the full PDF only V1, V3, V4, V6 and V11 start cleanly, and V11 ends on a page with V12's headings |
+| `owasp-asvs-5.0.0-excerpt-pypdfium2` (pypdfium2) | the `owasp-asvs-5.0.0-excerpt` PDF above | `c72db430…2eaa47` | the same pages through `owasp-asvs-5.0.0-pdf`, a negative case: they start inside V10 and V10.3, so the mapping fails closed with 34 problems |
+| `nist-sp800-53b-mapping-excerpt` (docling_parse) | SP 800-53B pages 50-52 (source `8a9dae90…e02fa`) | `c161fa1b748650dc85bfe028e8788c765a375f6cb2acda42309964a52c406cf0` | read through `nist-sp800-53b-pdf`: PL on 50, a `header_rows=1` part (its second header row is a `row` dropped entry); PM's 5-column part on 51 (one `table` dropped entry); its 6-column continuation on 52, a split layout repair does not rejoin (the widths differ); the PL/PM family boundary |
 
 Excerpts were trimmed with `qpdf --empty --pages <source> <pages> -- <excerpt>` (qpdf 11.8.0).
 
@@ -43,10 +51,36 @@ V10.3.5 (the rest of V10.3 is on page 65) and every requirement of V10.4 to V10.
 and 119-120 hold no requirements. The PDF prints a Shortcode without its `V`. Generated with:
 
 ```sh
-uv run python tests/fixtures/layout/capture/make_oracle.py \
+uv run python tests/fixtures/layout/capture/make_oracle.py asvs-parents \
   <dir>/OWASP_Application_Security_Verification_Standard_5.0.0_en.json \
   tests/fixtures/layout/owasp-asvs-5.0.0-excerpt/oracle.json \
   V10.3.4 V10.3.5 V10.4 V10.5 V10.6 V10.7
+```
+
+`owasp-asvs-5.0.0-mapping-excerpt/oracle.json` maps each node of chapter V3 to its parent and title (chapter
+and sections) or its parent, `Description` and `L` as a string (requirements), from the same release:
+
+```sh
+uv run python tests/fixtures/layout/capture/make_oracle.py asvs \
+  <dir>/OWASP_Application_Security_Verification_Standard_5.0.0_en.json \
+  tests/fixtures/layout/owasp-asvs-5.0.0-mapping-excerpt/oracle.json V3
+```
+
+`nist-sp800-53b-mapping-excerpt/oracle.json` maps each control and enhancement of families PL and PM (54 IDs) to
+its title (an enhancement's xlsx name after its first `|`) and its four baselines (`privacy_baseline`, `low`,
+`moderate`, `high`; a withdrawn row's are its withdrawal text, which the PDF prints in all four cells), from
+NIST's `sp800-53b-control-baselines.xlsx`, committed unchanged as
+`tests/fixtures/structured/sp800-53b-control-baselines.xlsx` (Git LFS; downloaded 2026-11-27 from
+<https://csrc.nist.gov/files/pubs/sp/800/53/b/upd1/final/docs/sp800-53b-control-baselines.xlsx>, SHA-256
+`0b6c2bfe0ffc9f3a7af9a5bad9375cf1b7ac5fb19402109a5bb41e3bba950335`). The full SP 800-53B PDF is committed as
+`tests/fixtures/documents/nist-sp800-53b.pdf` (Git LFS, SHA-256 `8a9dae90…e02fa`) for the acceptance run.
+The 31 IDs of the 5-column part on page 51 are in `mapping_expectations.NIST53B_LOST_IDS`; the spec subtracts
+them.
+
+```sh
+uv run python tests/fixtures/layout/capture/make_oracle.py sp800-53b \
+  tests/fixtures/structured/sp800-53b-control-baselines.xlsx \
+  tests/fixtures/layout/nist-sp800-53b-mapping-excerpt/oracle.json PL PM
 ```
 
 The release JSON is
@@ -95,7 +129,10 @@ Re-capture and re-check each case from the repository root, with `DOCLING_ARTIFA
    ```
 
    `<source pages>`: `66,67,68,69,70,110,111,112,119,120` (ASVS), `24,25,26,27,28,29,30,31` (CPG),
-   `65,66,67,68` (SP 800-53B). SP 800-171r3 is excerpt-only, and its spec asserts no join and nothing dropped.
+   `65,66,67,68` (SP 800-53B), `33,34,35,36,37,38` (ASVS mapping excerpt), `50,51,52` (SP 800-53B mapping
+   excerpt). SP 800-171r3 is excerpt-only, and its spec asserts no join and nothing dropped. Capture the full
+   PDF with the case's `--pdf-backend`; the three mapping cases passed on 2026-11-27 against the probe's
+   full-PDF captures (pypdfium2 for ASVS, the default for SP 800-53B).
 4. Regenerate `oracle.json` with the `make_oracle.py` command under "`oracle.json`" (it depends only on the
    release, so it changes only if the excerpt pages do), and update the pinned counts in
    `tests/unit/test_layout_fixtures.py` and in this file to what the extractor now produces.

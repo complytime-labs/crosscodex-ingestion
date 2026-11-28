@@ -1,0 +1,23 @@
+# Test mapping (not shipped): Article 2 of NIS2 in the EUR-Lex HTML excerpt
+# (tests/fixtures/documents/eurlex-nis2-32022L2555.html). Article headings ("Article 2 - Scope") are nodes;
+# numbered paragraphs ("1. This Directive applies ...") are line nodes under them, and the lettered points and
+# footnotes after a paragraph continue its text. Paragraph numbers restart in every article and a line ID cannot
+# be qualified by its article, so this mapping drops Article 1 (whose 1 and 2 would repeat Article 2's) and
+# the annexes (whose "1. Energy" would repeat paragraph 1).
+mapping_version: 1
+id: eurlex-nis2-article-2-html
+title: NIS2 Article 2 (test mapping)
+version: "2022/2555"
+source:
+  format: html
+  release: https://eur-lex.europa.eu/eli/dir/2022/2555/oj
+document:
+  text_folds: [whitespace]
+  headings:
+    match: '(?P<id>Article \d+) - (?P<title>.+)'
+  lines:
+    match: '(?P<id>\d+)\. (?P<text>.+)'
+  drop:
+    sections: ['Article 1 - .*', 'ANNEX .*']
+  parent:
+    nearest_heading: {}

@@ -64,6 +64,25 @@ def generate_docx() -> None:
     print(f"Generated: {output_path}")
 
 
+def generate_numbered_docx() -> None:
+    """Generate a DOCX whose numbered headings and lines a document mapping reads (headings and lines rules).
+
+    Requirement lines start with their ID; the unnumbered paragraph after 1.2 continues its text.
+    """
+    doc = Document()
+    doc.add_heading("1 Access Control", level=1)
+    doc.add_paragraph("1.1 Define the types of system accounts allowed and prohibited.")
+    doc.add_paragraph("1.2 Review accounts for compliance with account management requirements.")
+    doc.add_paragraph("Reviews are recorded and kept for one year.")
+    doc.add_heading("2 Audit Logging", level=1)
+    doc.add_paragraph("2.1 Log access events with user identification and timestamp.")
+
+    output_path = Path(__file__).parent / "documents" / "numbered-lines.docx"
+    doc.save(output_path)
+    print(f"Generated: {output_path}")
+
+
 if __name__ == "__main__":
     generate_pdf()
     generate_docx()
+    generate_numbered_docx()
