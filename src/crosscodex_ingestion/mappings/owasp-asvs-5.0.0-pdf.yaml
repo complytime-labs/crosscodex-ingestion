@@ -1,0 +1,25 @@
+# OWASP Application Security Verification Standard 5.0.0, release PDF. Chapter and section headings print
+# their Shortcode and name ("V1 Encoding and Sanitization", "V1.2 Injection Prevention"); each section's
+# requirements are a "# | Description | Level" table whose ID cell drops the "V" (1.2.3 is V1.2.3).
+# pypdfium2 keeps the inter-word spaces docling-parse loses in this PDF's description cells.
+mapping_version: 1
+id: owasp-asvs-5.0.0-pdf
+title: OWASP Application Security Verification Standard 5.0.0
+version: "5.0.0"
+# Two group levels: chapters and sections.
+group_levels: 2
+source:
+  format: pdf
+  release: https://github.com/OWASP/ASVS/releases/download/v5.0.0_release/OWASP_Application_Security_Verification_Standard_5.0.0_en.pdf
+document:
+  pdf_backend: pypdfium2
+  text_folds: [whitespace, quotes, dashes]
+  headings:
+    match: '(?P<id>V\d+(?:\.\d+)*) (?P<title>.+)'
+  tables:
+    - columns:
+        - {header: "#", role: id, pattern: '\d+\.\d+\.\d+', prepend: "V"}
+        - {header: "Description", role: text}
+        - {header: "Level", property: level}
+  parent:
+    id_prefix: {separator: "."}

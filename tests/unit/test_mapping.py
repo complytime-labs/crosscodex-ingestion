@@ -24,9 +24,11 @@ PACKAGED = Path(str(files("crosscodex_ingestion").joinpath("mappings")))
 PACKAGED_IDS = [
     "mitre-attack-enterprise-17.1-techniques-xlsx",
     "nist-csf-2.0-core-xlsx",
+    "nist-sp800-53b-pdf",
     "nist-sp800-53r5-catalog-xlsx",
     "owasp-asvs-5.0.0-csv",
     "owasp-asvs-5.0.0-json",
+    "owasp-asvs-5.0.0-pdf",
 ]
 
 TREE = """\
@@ -214,6 +216,8 @@ class TestRegistry:
             "nist-csf-2.0-core-xlsx": "2.0",
             "nist-sp800-53r5-catalog-xlsx": "Revision 5",
             "mitre-attack-enterprise-17.1-techniques-xlsx": "17.1",
+            "owasp-asvs-5.0.0-pdf": "5.0.0",
+            "nist-sp800-53b-pdf": "SP 800-53B",
         }
         assert {i: d.get("group_levels") for i, d in documents.items()} == {
             "owasp-asvs-5.0.0-json": 2,
@@ -221,6 +225,8 @@ class TestRegistry:
             "nist-csf-2.0-core-xlsx": 2,
             "nist-sp800-53r5-catalog-xlsx": None,
             "mitre-attack-enterprise-17.1-techniques-xlsx": None,
+            "owasp-asvs-5.0.0-pdf": 2,
+            "nist-sp800-53b-pdf": 1,
         }
 
     def test_unknown_id_is_none(self):
@@ -265,7 +271,7 @@ class TestRegistry:
 
         assert registry.ids("json") == ["owasp-asvs-5.0.0-json"]
         assert registry.ids("csv") == ["owasp-asvs-5.0.0-csv"]
-        assert registry.ids("pdf") == []
+        assert registry.ids("pdf") == ["nist-sp800-53b-pdf", "owasp-asvs-5.0.0-pdf"]
 
 
 LEVELS = TABLE.replace(

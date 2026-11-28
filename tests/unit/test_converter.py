@@ -1060,7 +1060,11 @@ class TestNoStructure:
         ):
             await convert_document("/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, MAPPINGS)
 
-        assert str(excinfo.value) == NO_STRUCTURE_PDF
+        assert str(excinfo.value) == (
+            "No controls found in this pdf document: it has no headings, tables or numbered lines the fallback "
+            "structurer recognises. Convert it with a document mapping for pdf; registered: nist-sp800-53b-pdf, "
+            "owasp-asvs-5.0.0-pdf."
+        )
 
     @patch("crosscodex_ingestion.converter.shutil.copy2")
     async def test_repeated_ids_exit_names_the_method_from_the_error_file(self, mock_copy2):
@@ -1072,7 +1076,11 @@ class TestNoStructure:
         ):
             await convert_document("/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, MAPPINGS)
 
-        assert str(excinfo.value) == str(RepeatedControlIdsError("pdf", "table", []))
+        assert str(excinfo.value) == (
+            "The fallback structurer found controls in this pdf document (method table), but their identifiers "
+            "repeat, so they do not form a catalog. Convert it with a document mapping for pdf; registered: "
+            "nist-sp800-53b-pdf, owasp-asvs-5.0.0-pdf."
+        )
 
     @pytest.mark.parametrize(
         "error_file",

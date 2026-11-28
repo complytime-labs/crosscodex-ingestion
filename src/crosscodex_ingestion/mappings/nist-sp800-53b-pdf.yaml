@@ -1,0 +1,28 @@
+# NIST SP 800-53B Control Baselines for Information Systems and Organizations, publication PDF. Each family
+# section ("3.1 ACCESS CONTROL FAMILY") holds a baseline table: control number, control or enhancement name,
+# the privacy baseline, then the low, moderate and high security baselines. A control enhancement's ID is its
+# control's ID plus "(n)" (AC-2(1) -> AC-2); a base control sits under its family heading.
+# The header text of the baseline columns varies between table parts, so only the first two columns are guarded.
+mapping_version: 1
+id: nist-sp800-53b-pdf
+title: NIST SP 800-53B Control Baselines for Information Systems and Organizations
+version: "SP 800-53B"
+# One group level: the 20 control families.
+group_levels: 1
+source:
+  format: pdf
+  release: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53B.pdf
+document:
+  text_folds: [whitespace, dashes]
+  headings:
+    match: '(?P<id>3\.\d+) (?P<title>.+) FAMILY'
+  tables:
+    - columns:
+        - {header_contains: "CONTROL NUMBER", role: id, pattern: '[A-Z]{2}-\d+(?:\(\d+\))?'}
+        - {header_contains: "CONTROL NAME", role: title}
+        - {property: privacy_baseline}
+        - {property: low}
+        - {property: moderate}
+        - {property: high}
+  parent:
+    id_prefix: {separator: "(", otherwise: nearest_heading}
