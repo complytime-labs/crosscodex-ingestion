@@ -1,5 +1,6 @@
 tests/unit/test_html_backend.py
   s_0dd0007aa2de69::t_9b23fa09545fde 7-10,263-290
+  s_2115f25b8b8cc3::t_e2e5493cce1c17 7-10,263-290
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -11,6 +12,14 @@ tests/unit/test_html_backend.py
       "agent_id": {
         "tool": "claude",
         "id": "2b17a11c-5d59-4e3b-b9b1-dc263b8dc83d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    },
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
         "model": "claude-opus-5-5"
       },
       "human_author": "LLM (riotbox) <llm@riotbox>"
