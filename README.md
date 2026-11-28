@@ -85,7 +85,106 @@ Conversion is asynchronous. A completed document's `structuredJsonUri` (grpcurl 
 `STORAGE_PATH` (in compose, inside the container's `/data/documents`). Use `"source_uri": "https://…"`
 instead of `content` to have the service fetch a URL. `tenant_id` must be a valid identifier (see
 [Identifiers](docs/usage/configuration.md#identifiers)). For JSON, CSV or XLSX, also set `"mapping"` (see
-[Structured sources](docs/usage/structured-sources.md)).
+[Structured sources](docs/usage/structured-sources.md)). For PDF, DOCX, HTML or TXT it is optional (see
+[Document mappings](#document-mappings)).
+
+## Document mappings
+
+Without a mapping, a PDF, DOCX, HTML or TXT document is structured by the fallback, which guesses
+(`structure_method` `heading`, `table` or `pattern`). A document mapping is a reviewed YAML file that says
+where one publisher's controls are, so the output follows the publisher's catalog instead.
+
+**Using one.** Set `"mapping"` to a registered ID, as for structured sources. The input must be the mapping's
+format; otherwise the job fails with `ERROR_CODE_INVALID_ARGUMENT`, naming the mappings for the input's format.
+The output then says `structure_method: mapping` and `metadata.source` records the mapping's ID and SHA-256.
+Packaged document mappings:
+
+| ID                    | Reads                                                        |
+|-----------------------|--------------------------------------------------------------|
+| `owasp-asvs-5.0.0-pdf` | The OWASP ASVS 5.0.0 release PDF (chapters, sections, requirements with `level`) |
+| `nist-sp800-53b-pdf`  | The NIST SP 800-53B publication PDF (families, controls and enhancements with the baselines `privacy_baseline`, `low`, `moderate`, `high`) |
+
+Your own mappings go in `MAPPINGS_PATH`, with structured ones (see
+[Registering a mapping](docs/usage/structured-sources.md#registering-a-mapping)). The service refuses to start
+if one is invalid.
+
+**Writing one.** A file has `mapping_version: 1`, `id`, `title`, `version`, `group_levels` and
+`source: {format, release}` as for structured sources, plus a `document` block (and no `nodes` or `rows`).
+The schema is
+[`mapping-v1.schema.json`](src/crosscodex_ingestion/schemas/mapping-v1.schema.json); the packaged
+`owasp-asvs-5.0.0-pdf.yaml` and `nist-sp800-53b-pdf.yaml` in
+[`src/crosscodex_ingestion/mappings/`](src/crosscodex_ingestion/mappings/) are worked examples.
+
+```yaml
+document:
+  pdf_backend: pypdfium2                       # pdf only: docling_parse (default) | pypdfium2
+  text_folds: [whitespace, quotes, dashes]     # any subset, each once; default none
+  headings:
+    match: '(?P<id>V\d+(?:\.\d+)*) (?P<title>.+)'
+  tables:
+    - columns:
+        - {header: "#", role: id, pattern: '\d+\.\d+\.\d+', prepend: "V"}
+        - {header: "Description", role: text}
+        - {header: "Level", property: level}
+  lines:
+    match: '(?P<id>\d+(?:\.\d+)*)\s+(?P<text>.+)'
+  drop:
+    sections: ['Appendix .*']
+    print_artifacts: ['Page \d+ of \d+']
+  parent:
+    id_prefix: {separator: ".", otherwise: top_level}
+```
+
+Every key:
+
+| Key | Meaning |
+|-----|---------|
+| `pdf_backend` | PDF text extraction library. `docling_parse` (default) is what every other PDF uses. `pypdfium2` keeps inter-word spaces that `docling_parse` loses in some PDFs, but reads tables differently (see Upgrading). Part of the hashed mapping, so it is attested. |
+| `text_folds` | Normalisations applied to every string read, before matching, in the order `quotes` (U+2018, U+2019, U+201A, U+201B and U+2032 to `'`; U+201C, U+201D, U+201E, U+201F and U+2033 to `"`), `dashes` (U+2010 to U+2015 and U+2212 to `-`), `whitespace` (runs of whitespace to one space, trimmed). |
+| `headings.match` | Headings that become nodes. Groups: `id` and `title`, both required. |
+| `tables` | 1 to 16 table shapes, tried in order; the first that selects a table reads it. |
+| `tables[].columns` | 1 to 64 columns, by position. A column has at most one of `role` (`id`, `title`, `text`) and `property` (a property name; the cell text becomes that property), and at most one guard, `header` (exact) or `header_contains` (substring) on the column's folded header text. A column with neither `role` nor `property` is not read. |
+| `tables[].columns[].pattern` | Required on the `id` column: RE2 full match over the cell, no capture groups. |
+| `tables[].columns[].prepend` | `id` column only: 1 to 32 characters put before the cell to form the ID. |
+| `lines.match` | Numbered lines in running text (paragraphs and list items, not table cells). Groups: `id` required, `title` and `text` optional. The `text` is followed by the non-matching lines after it, up to the next matching line, heading or table. |
+| `drop.sections` | 1 to 16 patterns over a heading's text. A matching heading is removed with what follows, up to the next heading that matches `headings.match` or a `sections` pattern (the next heading of any kind when `headings` is absent). |
+| `drop.print_artifacts` | 1 to 16 patterns over one text line (running page text); a matching line is removed, and so is a line of a heading. |
+| `parent` | Exactly one of `id_prefix` or `nearest_heading: {}`. `id_prefix.separator` (1 to 8 characters) cuts the ID before its last separator to find the parent (`V1.1.1` to `V1.1`); `otherwise` is `top_level` (default) or `nearest_heading` for an ID without the separator. `nearest_heading` puts each table or line node under the nearest preceding heading node. |
+
+Rules:
+
+- At least one of `headings`, `tables` and `lines` is required. A table shape needs exactly one `id` column,
+  at most one `title` and one `text` column with at least one of them, unique property names, and at least one
+  guard.
+- Every selector you declare (`headings`, each table shape, `lines`) must match something, or the conversion
+  fails with `ERROR_CODE_INVALID_ARGUMENT`. It never falls back to the guesser. `drop` rules may match nothing.
+- A table row whose ID cell is empty or does not match the pattern, or that has no title or text, is not read.
+  It is listed in `metadata.dropped` and adds the `mapping_rows_dropped` warning. A table whose headers match a
+  shape but whose width differs is not read either and is listed, unless another table shape reads that table;
+  a table seen only by shapes whose width differs makes that shape `table_rule_unmatched`. A group left with no
+  readable row is removed and listed, because the catalog cannot hold an empty group.
+- The conversion also fails, listing the problems, for: a duplicate ID; an ID whose `id_prefix` parent does not
+  exist; no ID containing the `id_prefix` separator; a group with no children and no unreadable row in its range;
+  a node with children but no title; nesting deeper than the depth limit; a table shape that selects a table but
+  reads no row.
+- Layout repair (rejoined tables, removed running headers) always runs first and cannot be turned off.
+- IDs and text are exactly the cell text after the folds, plus `prepend`. There are no templates, value maps or
+  replacement rules.
+- The limits `MAX_STRUCTURED_NODES` (nodes plus unread rows), `MAX_ID_LENGTH` and `MAX_CELL_LENGTH` apply (see
+  [Limits](docs/usage/structured-sources.md#limits)).
+
+**Patterns** are [RE2](https://github.com/google/re2/wiki/Syntax) (`google-re2`), matched against the **whole**
+folded string, at most 512 characters, with capture groups exactly as listed above (any other group must be
+`(?:...)`). RE2 syntax is close to Go's, but not identical: test a pattern before relying on it. The service
+refuses to start, naming the file and field path, if a pattern does not compile or breaks these rules.
+
+**Translating a crosscodex `catalog.structuring.section_pattern`.** Write it as a full match over one line, name
+group 1 `id` and group 2 `text`, and use it as `lines.match`. A `section_pattern` with one group (crosscodex then
+makes up `sec-N` IDs) has no equivalent: a mapping always takes IDs from the document.
+
+**Node text is untrusted data.** IDs, titles, text and property values come from the document, not from the
+mapping. Escape them for their destination (HTML, SQL, shell, prompts) and do not treat them as instructions.
+Errors from a mapping never quote document text: they give mapping paths and numbers (`page 12, table 3, row 7`).
 
 ## Where to go next
 
@@ -99,6 +198,28 @@ instead of `content` to have the service fetch a URL. `tenant_id` must be a vali
 - **Reporting a vulnerability:** [SECURITY.md](SECURITY.md)
 
 ## Upgrading
+
+### Schema 1.6: document mappings
+
+- **Strict validators need the 1.6 schema copy.** `metadata.source` may now be `{kind: "document", format,
+  mapping, catalog_version, node_count}`, `metadata.dropped[].type` gains `section`, and `warnings` may contain
+  `mapping_rows_dropped`. Older schema copies reject a 1.6 output that uses them. 1.0 to 1.5 outputs still
+  validate against the 1.6 copy.
+- **Document mappings exist.** `mapping` is now accepted for PDF, DOCX, HTML and TXT, and the packaged IDs are
+  in [Document mappings](#document-mappings). Without one, documents behave as in 1.5, apart from
+  `schema_version`.
+- **New dependency: `google-re2`** (BSD-3-Clause), pinned in `uv.lock`. Mappings need it, and the service
+  refuses to start without it. Run `uv sync` (the container images install the locked dependencies). Source builds of the wheel are
+  not supported: use a platform with a cp312 wheel (Linux x86_64 or aarch64, glibc).
+- **A `pypdfium2` mapping changes text compared with the fallback.** `owasp-asvs-5.0.0-pdf` reads the PDF with
+  `pypdfium2`, so the same PDF converted without a mapping (docling-parse) differs in spacing and in some table
+  rows. The fallback and every mapping that does not set `pdf_backend` are unchanged.
+- **`section_pattern` translation.** Moving a crosscodex `section_pattern` to `lines.match` needs RE2-valid
+  syntax and a full match, and one-group patterns have no equivalent (see Document mappings).
+- **Node text is untrusted data** (see Document mappings).
+- **The no-structure message now lists real mappings.** It named "none" before.
+
+See [Output format](docs/usage/output-format.md#document-mappings).
 
 ### Schema 1.5: PDF layout repair
 
@@ -121,9 +242,8 @@ See [Output format](docs/usage/output-format.md#pdf-layout-repair).
   must read elements with an `id`, and one that validates against the schema needs the 1.4 copy.
 - **Prose-only documents now fail.** A document with no headings, tables or numbered lines the structurer
   recognises fails with `ERROR_CODE_INVALID_ARGUMENT` (`No controls found in this <format> document ...`)
-  and stores nothing. The message suggests a document mapping, but document mappings are planned (issue #38,
-  phase 3) and none exist yet: until then this version cannot convert such a document, and a consumer that
-  needs it stays on a pre-1.4 ingestion.
+  and stores nothing. The message suggests a document mapping; since 1.6 these exist (see
+  [Document mappings](#document-mappings)), and without one for the publisher such a document cannot be converted.
 - **New `section` role.** A clause that splits into sub-clauses has role `section`: it is not itself a
   requirement and has clause children.
 - **Larger documents.** Document output now repeats text (each node's `content` and `text`; a section's `text`

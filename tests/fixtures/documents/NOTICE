@@ -70,3 +70,23 @@ nist-sp800-53b-excerpt.pdf
   United States (17 U.S.C. 105).
   Only whole pages were kept, copied unchanged with qpdf 11.8.0: pages 24-31 of CPG 2.0 and pages
   65-68 of SP 800-53B (PDF page numbers, counting from 1).
+
+owasp-asvs-5.0.0-mapping-excerpt.pdf
+  Page excerpt of the OWASP Application Security Verification Standard 5.0.0 (May 2025), by the
+  OWASP Foundation and the ASVS project contributors: the same source, SHA-256 and licence as
+  owasp-asvs-5.0.0-excerpt.pdf above (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/).
+  The excerpt is a modified version: trimmed to PDF pages 33-38 (chapter V3, counting from 1), copied
+  unchanged with qpdf 11.8.0; nothing else was changed. The excerpt is shared under the same licence.
+  tests/fixtures/layout/owasp-asvs-5.0.0-mapping-excerpt/ and
+  tests/fixtures/layout/owasp-asvs-5.0.0-excerpt-pypdfium2/ hold derived data under the same licence and
+  attribution: Docling conversions of the two excerpts, and an oracle.json of chapter V3's sections and
+  requirements (parents, titles, levels and descriptions) taken from the 5.0.0 JSON release named above.
+
+nist-sp800-53b.pdf
+nist-sp800-53b-mapping-excerpt.pdf
+  NIST SP 800-53B, "Control Baselines for Information Systems and Organizations" (October 2020), the
+  source named above (https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53B.pdf,
+  SHA-256 8a9dae903c2e4924d7b67c246faa32757d15f9731abb85922fad63f9ea0e02fa), retrieved 2026-11-26. Works
+  of the U.S. Government, not subject to copyright protection in the United States (17 U.S.C. 105).
+  nist-sp800-53b.pdf is the whole publication, unchanged. nist-sp800-53b-mapping-excerpt.pdf keeps only
+  whole pages, copied unchanged with qpdf 11.8.0: pages 50-52 (PDF page numbers, counting from 1).

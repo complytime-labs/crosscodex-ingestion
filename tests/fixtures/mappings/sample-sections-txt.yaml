@@ -1,0 +1,15 @@
+# Test mapping (not shipped): tests/fixtures/documents/sample.txt. Each "Section N. <title>" line starts a node;
+# the paragraph after it is its text.
+mapping_version: 1
+id: sample-sections-txt
+title: Sample sections (test mapping)
+version: "1"
+source:
+  format: txt
+  release: https://github.com/complytime-labs/crosscodex-ingestion/blob/main/tests/fixtures/documents/sample.txt
+document:
+  text_folds: [whitespace]
+  lines:
+    match: 'Section (?P<id>\d+)\. (?P<title>.+)'
+  parent:
+    nearest_heading: {}

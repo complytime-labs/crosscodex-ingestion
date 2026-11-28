@@ -1,14 +1,17 @@
 """Tests for converter module — subprocess isolation."""
 
 import asyncio
+import copy
 import io
 import json
+import logging
 import os
 import runpy
 import signal
 import subprocess
 import sys
 import tempfile
+from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
@@ -23,15 +26,24 @@ from crosscodex_ingestion.converter import (
     DocumentLimitError,
     NoDocumentStructureError,
     RepeatedControlIdsError,
+    _document_mapping_error,
+    build_document_converter,
     convert_document,
     convert_structured,
+    run_document_mapping,
     validate_artifacts_path,
 )
 from crosscodex_ingestion.fallback import LayoutError
+from crosscodex_ingestion.html_backend import html_backend_for
 from crosscodex_ingestion.html_profile import HtmlProfile, HtmlProfileRegistry, load_html_profiles
-from crosscodex_ingestion.mapping import Mapping, MappingRegistry, load_registry
-from crosscodex_ingestion.output_schema import SCHEMA_VERSION
-from crosscodex_ingestion.structured import ERROR_FILE_NAME, INPUT_ERROR_EXIT_CODE, StructuredSourceError
+from crosscodex_ingestion.mapping import Mapping, MappingError, MappingRegistry, load_registry
+from crosscodex_ingestion.output_schema import SCHEMA_VERSION, validate_output
+from crosscodex_ingestion.structured import (
+    ERROR_FILE_NAME,
+    INPUT_ERROR_EXIT_CODE,
+    StructuredLimits,
+    StructuredSourceError,
+)
 from tests.unit.process_helpers import SLEEPER_SCRIPT, is_running, wait_for_pids
 
 PROFILES = load_html_profiles("")
@@ -576,8 +588,9 @@ class TestDocumentLimits:
         await convert_document("/path/to/doc.html", "html", IngestionSettings(), PROFILES, MAPPINGS)
 
         sent = json.loads(proc.communicate.call_args.kwargs["input"])
-        assert [(p["id"], p["sha256"]) for p in sent] == [(p.id, p.sha256) for p in PROFILES.profiles]
-        assert [p["id"] for p in sent] == ["eur-lex-oj"]
+        assert list(sent) == ["html_profiles"]
+        assert [(p["id"], p["sha256"]) for p in sent["html_profiles"]] == [(p.id, p.sha256) for p in PROFILES.profiles]
+        assert [p["id"] for p in sent["html_profiles"]] == ["eur-lex-oj"]
 
 
 class TestWorkerLifecycle:
@@ -958,7 +971,7 @@ class TestInputParseFailure:
         output = tmp_path / "out.json"
         argv = ["worker.py", str(tmp_path / "in.pdf"), str(output), "pdf", "0", "0", "0", str(tmp_path), "10"]
         monkeypatch.setattr(sys, "argv", argv)
-        monkeypatch.setattr(sys, "stdin", io.StringIO("[]"))
+        monkeypatch.setattr(sys, "stdin", io.StringIO('{"html_profiles": []}'))
 
         script = tmp_path / "worker.py"
         script.write_text(converter._WORKER_SCRIPT)
@@ -974,7 +987,7 @@ class TestInputParseFailure:
 CANARY = "canary-7f3a9c"
 NO_STRUCTURE_PDF = (
     "No controls found in this pdf document: it has no headings, tables or numbered lines the fallback structurer "
-    "recognises. Convert it with a document mapping for pdf; registered: none yet."
+    "recognises. Convert it with a document mapping for pdf; registered: none."
 )
 
 
@@ -1009,7 +1022,7 @@ class TestNoStructure:
     def test_repeated_ids_message_names_the_method(self, method):
         assert str(RepeatedControlIdsError("pdf", method, [])) == (
             f"The fallback structurer found controls in this pdf document (method {method}), but their identifiers "
-            "repeat, so they do not form a catalog. Convert it with a document mapping for pdf; registered: none yet."
+            "repeat, so they do not form a catalog. Convert it with a document mapping for pdf; registered: none."
         )
 
     @patch("crosscodex_ingestion.converter.shutil.copy2")
@@ -1047,7 +1060,11 @@ class TestNoStructure:
         ):
             await convert_document("/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, MAPPINGS)
 
-        assert str(excinfo.value) == NO_STRUCTURE_PDF
+        assert str(excinfo.value) == (
+            "No controls found in this pdf document: it has no headings, tables or numbered lines the fallback "
+            "structurer recognises. Convert it with a document mapping for pdf; registered: nist-sp800-53b-pdf, "
+            "owasp-asvs-5.0.0-pdf."
+        )
 
     @patch("crosscodex_ingestion.converter.shutil.copy2")
     async def test_repeated_ids_exit_names_the_method_from_the_error_file(self, mock_copy2):
@@ -1059,7 +1076,11 @@ class TestNoStructure:
         ):
             await convert_document("/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, MAPPINGS)
 
-        assert str(excinfo.value) == str(RepeatedControlIdsError("pdf", "table", []))
+        assert str(excinfo.value) == (
+            "The fallback structurer found controls in this pdf document (method table), but their identifiers "
+            "repeat, so they do not form a catalog. Convert it with a document mapping for pdf; registered: "
+            "nist-sp800-53b-pdf, owasp-asvs-5.0.0-pdf."
+        )
 
     @pytest.mark.parametrize(
         "error_file",
@@ -1109,7 +1130,7 @@ class TestNoStructure:
             monkeypatch.setitem(sys.modules, name, module)
         argv = ["worker.py", str(tmp_path / "in.pdf"), str(tmp_path / "out.json"), "pdf", "0", "0", "0", "m", "10"]
         monkeypatch.setattr(sys, "argv", argv)
-        monkeypatch.setattr(sys, "stdin", io.StringIO("[]"))
+        monkeypatch.setattr(sys, "stdin", io.StringIO('{"html_profiles": []}'))
         script = tmp_path / "worker.py"
         script.write_text(converter._WORKER_SCRIPT)
 
@@ -1154,3 +1175,689 @@ class TestRealWorkerStructure:
 
         assert str(excinfo.value) == str(RepeatedControlIdsError("txt", "pattern", []))
         assert CANARY not in str(excinfo.value)
+
+
+SENTINEL = "ZQX-sentinel-7731"
+ARTIFACTS = os.environ.get("DOCLING_ARTIFACTS_PATH", "")
+
+# A pdf mapping that declares every selector kind: headings, two table shapes, lines and an id_prefix parent.
+DOCUMENT_MAPPING = {
+    "mapping_version": 1,
+    "id": "example-1.0-pdf",
+    "title": "Example",
+    "version": "1.0",
+    "source": {"format": "pdf", "release": "https://example.org/example.pdf"},
+    "group_levels": 1,
+    "document": {
+        "pdf_backend": "pypdfium2",
+        "text_folds": ["whitespace"],
+        "headings": {"match": r"(?P<id>V\d+(?:\.\d+)*) (?P<title>.+)"},
+        "tables": [
+            {
+                "columns": [
+                    {"header": "#", "role": "id", "pattern": r"\d+\.\d+\.\d+", "prepend": "V"},
+                    {"header": "Description", "role": "text"},
+                    {"header": "Level", "property": "level"},
+                ]
+            },
+            {
+                "columns": [
+                    {"header": "ID", "role": "id", "pattern": r"X\d+", "prepend": "V1."},
+                    {"header": "Text", "role": "text"},
+                ]
+            },
+        ],
+        "lines": {"match": r"(?P<id>V\d+\.\d+\.L\d+) (?P<text>.+)"},
+        "parent": {"id_prefix": {"separator": "."}},
+    },
+}
+DOC_MAPPING = Mapping.from_document(DOCUMENT_MAPPING, "d" * 64, "test")
+OTHER_PDF = Mapping.from_document({**DOCUMENT_MAPPING, "id": "other-1.0-pdf"}, "f" * 64, "test")
+DOC_REGISTRY = MappingRegistry({m.id: m for m in (DOC_MAPPING, OTHER_PDF)})
+REMEDY = "Check the source against the mapping's release, or use another mapping for pdf: other-1.0-pdf."
+MAPPING_LIMITS = StructuredLimits.from_settings(IngestionSettings())
+
+
+def _problems_file(*problems: dict, count: int | None = None, **changes) -> bytes:
+    error = {"kind": "problems", "mapping": DOC_MAPPING.id, "count": len(problems) if count is None else count}
+    return json.dumps({**error, "problems": list(problems), **changes}).encode()
+
+
+def _render(error_file: bytes, limits: StructuredLimits = MAPPING_LIMITS):
+    return _document_mapping_error(error_file, DOC_MAPPING, ["other-1.0-pdf"], limits)
+
+
+TABLE_UNMATCHED = {"code": "table_rule_unmatched", "selector": "document.tables[0]", "total": 98}
+
+
+class TestDocumentMappingJob:
+    """With a mapping the Docling worker gets one job object on stdin; without one, just the profiles."""
+
+    @staticmethod
+    async def _sent(mapping: Mapping | None) -> dict:
+        captured = {}
+
+        async def run_worker(*args, stdin_data=None, **kwargs):
+            captured["job"] = json.loads(stdin_data)
+            return converter._WorkerResult(0, "", 1.0, {"elements": [], "metadata": {}}, None)
+
+        with patch("crosscodex_ingestion.converter._run_worker", run_worker):
+            await convert_document("/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, DOC_REGISTRY, mapping=mapping)
+        return captured["job"]
+
+    async def test_mapping_job_carries_profiles_mapping_and_limits(self):
+        job = await self._sent(DOC_MAPPING)
+
+        assert job == {
+            "html_profiles": [p.to_json() for p in PROFILES.profiles],
+            "mapping": {"document": DOCUMENT_MAPPING, "sha256": "d" * 64},
+            "limits": asdict(MAPPING_LIMITS),
+        }
+
+    async def test_fallback_job_carries_only_the_profiles(self):
+        assert await self._sent(None) == {"html_profiles": [p.to_json() for p in PROFILES.profiles]}
+
+
+class TestDocumentConverterBuilder:
+    """The PDF backend comes from the mapping: pypdfium2 only when declared, else Docling's default option."""
+
+    @staticmethod
+    def _pdf_option(pdf_backend: str):
+        from docling.datamodel.base_models import InputFormat
+
+        built = build_document_converter("pdf", "/models", html_backend_for([]), pdf_backend)
+        return built.format_to_options[InputFormat.PDF]
+
+    def test_pypdfium2_mapping_gets_the_pypdfium_backend(self):
+        from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+
+        assert self._pdf_option("pypdfium2").backend is PyPdfiumDocumentBackend
+
+    def test_docling_parse_gets_the_default_pdf_option(self):
+        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.document_converter import PdfFormatOption
+
+        option = self._pdf_option("docling_parse")
+
+        assert option.backend is PdfFormatOption(pipeline_options=PdfPipelineOptions()).backend
+        assert option.pipeline_options.artifacts_path == "/models"
+
+    def test_only_the_validated_format_is_allowed_and_html_gets_the_profile_backend(self):
+        from docling.datamodel.base_models import InputFormat
+
+        backend = html_backend_for([])
+        built = build_document_converter("html", "/models", backend, "docling_parse")
+
+        assert built.allowed_formats == [InputFormat.HTML]
+        assert built.format_to_options[InputFormat.HTML].backend is backend
+
+
+class TestDocumentMappingErrorRendering:
+    """The parent renders the sandbox's coded problems from its own templates and its own copy of the mapping."""
+
+    @pytest.mark.parametrize(
+        ("problem", "message", "location"),
+        [
+            (
+                {"code": "heading_rule_unmatched", "selector": "document.headings", "total": 40},
+                "document.headings matched none of the 40 headings in this pdf document.",
+                "document",
+            ),
+            (
+                TABLE_UNMATCHED,
+                "document.tables[0] selected none of the 98 tables in this pdf document.",
+                "document",
+            ),
+            (
+                {"code": "table_rule_no_rows", "selector": "document.tables[1]", "location": {"page": 3, "table": 2}},
+                "document.tables[1] selected the table at page 3, table 2, but read no row from it: no body row has "
+                "an ID matching the column pattern and a title or text.",
+                "page 3, table 2",
+            ),
+            (
+                {"code": "line_rule_unmatched", "selector": "document.lines", "total": 7},
+                "document.lines matched none of the 7 text lines in this pdf document.",
+                "document",
+            ),
+            (
+                {
+                    "code": "duplicate_id",
+                    "location": {"page": 9, "table": 3, "row": 7},
+                    "other": {"page": 8, "table": 3, "row": 2},
+                },
+                "The node at page 9, table 3, row 7 has the same ID as the node at page 8, table 3, row 2.",
+                "page 9, table 3, row 7",
+            ),
+            (
+                {"code": "missing_prefix_parent", "selector": "document.parent", "location": {"page": 4, "heading": 2}},
+                "The node at page 4, heading 2 has no parent: document.parent cuts its ID to a prefix that no node "
+                "has.",
+                "page 4, heading 2",
+            ),
+            (
+                {"code": "prefix_rule_unmatched", "selector": "document.parent"},
+                "No node ID contains the separator of document.parent, so no node nests under another.",
+                "document",
+            ),
+            (
+                {"code": "group_without_children", "location": {"page": 1, "heading": 1}},
+                "The group at page 1, heading 1 has no children.",
+                "page 1, heading 1",
+            ),
+            (
+                {"code": "parent_without_title", "location": {"page": None, "line": 12}},
+                "The node at line 12 has children but no title.",
+                "line 12",
+            ),
+            (
+                {"code": "too_deep", "location": {"page": 5, "table": 1, "row": 3}},
+                "The node at page 5, table 1, row 3 is nested deeper than 100 levels.",
+                "page 5, table 1, row 3",
+            ),
+        ],
+        ids=lambda value: value["code"] if isinstance(value, dict) else None,
+    )
+    def test_each_code_renders_its_message(self, problem, message, location):
+        error = _render(_problems_file(problem))
+
+        assert type(error) is StructuredSourceError
+        assert str(error) == f"Problem in document (mapping example-1.0-pdf): {message} {REMEDY}"
+        assert error.details == {
+            "mapping": "example-1.0-pdf",
+            "count": "1",
+            "problem.1": f"{message} {REMEDY}",
+            "location.1": location,
+        }
+
+    def test_the_spec_example_renders_verbatim(self):
+        assert str(_render(_problems_file(TABLE_UNMATCHED))) == (
+            "Problem in document (mapping example-1.0-pdf): document.tables[0] selected none of the 98 tables in this "
+            "pdf document. Check the source against the mapping's release, or use another mapping for pdf: "
+            "other-1.0-pdf."
+        )
+
+    def test_without_other_mappings_the_remedy_says_none(self):
+        error = _document_mapping_error(_problems_file(TABLE_UNMATCHED), DOC_MAPPING, [], MAPPING_LIMITS)
+
+        assert str(error).endswith("or use another mapping for pdf: none.")
+
+    def test_several_problems_list_the_first_and_count_all(self):
+        group = {"code": "group_without_children", "location": {"page": 1, "heading": 1}}
+
+        error = _render(_problems_file(TABLE_UNMATCHED, *[group] * 19, count=30))
+
+        assert str(error).startswith(
+            "30 problems in document (mapping example-1.0-pdf); the first 20: 1) document.tables[0] selected none"
+        )
+        assert (error.details["count"], error.details["location.20"]) == ("30", "page 1, heading 1")
+        assert str(error).endswith(f"20) The group at page 1, heading 1 has no children. {REMEDY}")
+        assert str(error).count(REMEDY) == 1
+        assert all(error.details[f"problem.{n}"].endswith(f". {REMEDY}") for n in range(1, 21))
+        message, details = error.redacted()
+        assert message.startswith(
+            "30 problems in document (mapping example-1.0-pdf) at page 1, heading 1; page 1, heading 1; "
+        )
+        assert "problem.1" not in details
+
+    @pytest.mark.parametrize(
+        ("problems", "redacted"),
+        [
+            (
+                [TABLE_UNMATCHED, {"code": "too_deep", "location": {"page": 4, "table": 2, "row": 1}}],
+                "2 problems in document (mapping example-1.0-pdf) at page 4, table 2, row 1. Document problems quote "
+                "no document text; the document's error has the full message.",
+            ),
+            (
+                [TABLE_UNMATCHED],
+                "Problem in document (mapping example-1.0-pdf). Document problems quote no document text; the "
+                "document's error has the full message.",
+            ),
+        ],
+        ids=["with_locations", "whole_document_only"],
+    )
+    def test_redacted_message_names_only_real_locations(self, problems, redacted):
+        assert _render(_problems_file(*problems)).redacted()[0] == redacted
+
+    def test_structured_sources_still_say_source(self):
+        assert str(StructuredSourceError("m", ["x."], ["source"], 1)) == "Problem in source (mapping m): x."
+
+    @pytest.mark.parametrize(
+        ("setting", "message"),
+        [
+            (
+                "max_structured_nodes",
+                "The document has more nodes and unread table rows than MAX_STRUCTURED_NODES (5) under mapping "
+                "example-1.0-pdf. Raise MAX_STRUCTURED_NODES, or check that the mapping's selectors pick only the "
+                "catalog's headings, tables and lines.",
+            ),
+            (
+                "max_id_length",
+                "A node ID read from the document is longer than MAX_ID_LENGTH (5) characters under mapping "
+                "example-1.0-pdf. Raise MAX_ID_LENGTH, or check the mapping's ID patterns against the source.",
+            ),
+            (
+                "max_cell_length",
+                "A title, text or property value read from the document is longer than MAX_CELL_LENGTH (5) "
+                "characters under mapping example-1.0-pdf. Raise MAX_CELL_LENGTH, or check that the mapping's "
+                "title, text and property columns match the source.",
+            ),
+        ],
+    )
+    def test_a_limit_names_the_setting(self, setting, message):
+        error_file = json.dumps({"kind": "limit", "mapping": DOC_MAPPING.id, "setting": setting, "limit": 5}).encode()
+
+        error = _render(error_file, StructuredLimits(**{**asdict(MAPPING_LIMITS), setting: 5}))
+
+        assert type(error) is DocumentLimitError
+        assert (str(error), error.redacted_message) == (message, message)
+
+    @pytest.mark.parametrize("setting", ["max_structured_nodes", "max_id_length", "max_cell_length"])
+    def test_a_limit_other_than_the_configured_one_is_internal(self, setting):
+        reported = getattr(MAPPING_LIMITS, setting) + 1
+        error_file = json.dumps({"kind": "limit", "mapping": DOC_MAPPING.id, "setting": setting, "limit": reported})
+
+        with pytest.raises(ConversionError, match="limit differs from the configured one"):
+            _render(error_file.encode())
+
+
+def _replace(problem: dict, **changes) -> dict:
+    return {**problem, **changes}
+
+
+class TestMalformedDocumentMappingErrorFile:
+    """Anything but the closed format is an internal error, and none of the file's content is quoted."""
+
+    @pytest.mark.parametrize(
+        "error_file",
+        [
+            pytest.param(_problems_file(TABLE_UNMATCHED, kind="source"), id="unknown_kind"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, code="table_rule_guessed")), id="unknown_code"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, code=["too_deep"])), id="unhashable_code"),
+            pytest.param(
+                json.dumps(
+                    {"kind": "limit", "mapping": DOC_MAPPING.id, "setting": ["max_id_length"], "limit": 5}
+                ).encode(),
+                id="unhashable_setting",
+            ),
+            pytest.param(_problems_file(TABLE_UNMATCHED, mapping="other-1.0-pdf"), id="foreign_mapping"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, selector="document.tables[2]")), id="undeclared"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, selector="document.tables[02]")), id="noncanonical"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, selector="document.tables[100]")), id="regex"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, selector="document.tables[0]\n")), id="newline"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, selector="document.tables[\u0660]")), id="non_ascii"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, selector="document.headings")), id="wrong_family"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, total="98")), id="string_for_int"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, total=True)), id="bool_for_int"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, total=-1)), id="negative_int"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, total=1.0)), id="float_for_int"),
+            pytest.param(_problems_file({"code": "table_rule_unmatched", "total": 98}), id="missing_selector"),
+            pytest.param(_problems_file(_replace(TABLE_UNMATCHED, page=1)), id="extra_problem_key"),
+            pytest.param(
+                _problems_file({"code": "too_deep", "selector": "document.parent", "location": {"page": 1, "line": 1}}),
+                id="selector_on_a_tree_check",
+            ),
+            pytest.param(
+                _problems_file({"code": "too_deep", "location": {"page": 1, "heading": 1, "table": 1}}),
+                id="two_anchors",
+            ),
+            pytest.param(_problems_file({"code": "too_deep", "location": {"page": 1, "row": 1}}), id="row_alone"),
+            pytest.param(_problems_file({"code": "too_deep", "location": {"heading": 1}}), id="location_without_page"),
+            pytest.param(_problems_file({"code": "too_deep", "location": {"page": "1", "line": 1}}), id="string_page"),
+            pytest.param(_problems_file({"code": "too_deep", "location": [1, 1]}), id="location_not_object"),
+            pytest.param(_problems_file(*[TABLE_UNMATCHED] * 21), id="21_problems"),
+            pytest.param(_problems_file(TABLE_UNMATCHED, TABLE_UNMATCHED, count=1), id="count_below_list"),
+            pytest.param(_problems_file(TABLE_UNMATCHED, count=25), id="count_above_short_list"),
+            pytest.param(_problems_file(count=0), id="no_problems"),
+            pytest.param(_problems_file(TABLE_UNMATCHED, extra=1), id="extra_top_level_key"),
+            pytest.param(_problems_file("table_rule_unmatched"), id="problem_not_object"),
+            pytest.param(b'{"kind": "problems", "mapping": ', id="invalid_json"),
+            pytest.param(b"\xff\xfe", id="not_utf8"),
+            pytest.param(b"[" * 60_000, id="nested_too_deep"),
+            pytest.param(b"[]", id="not_an_object"),
+            pytest.param(_problems_file(TABLE_UNMATCHED) + b" " * 65_536, id="oversized"),
+            pytest.param(
+                json.dumps({"kind": "limit", "mapping": DOC_MAPPING.id, "setting": "max_pages", "limit": 5}).encode(),
+                id="unknown_limit_setting",
+            ),
+            pytest.param(
+                json.dumps({"kind": "limit", "mapping": DOC_MAPPING.id, "setting": "max_id_length"}).encode(),
+                id="limit_without_value",
+            ),
+            pytest.param(
+                json.dumps({"kind": "limit", "mapping": "x", "setting": "max_id_length", "limit": 5}).encode(),
+                id="limit_foreign_mapping",
+            ),
+        ],
+    )
+    def test_malformed_file_is_a_conversion_error(self, error_file):
+        with pytest.raises(ConversionError, match="malformed document mapping error file"):
+            _render(error_file)
+
+    def test_mapping_without_lines_rejects_the_lines_selector(self):
+        no_lines = copy.deepcopy(DOCUMENT_MAPPING)
+        del no_lines["document"]["lines"]
+        mapping = Mapping.from_document(no_lines, "d" * 64, "test")
+        error_file = _problems_file({"code": "line_rule_unmatched", "selector": "document.lines", "total": 7})
+
+        with pytest.raises(ConversionError):
+            _document_mapping_error(error_file, mapping, [], MAPPING_LIMITS)
+
+    def test_sentinel_selector_is_rejected_unquoted(self, caplog):
+        caplog.set_level(logging.DEBUG)
+        error_file = _problems_file(_replace(TABLE_UNMATCHED, selector=f"document.tables[0]{SENTINEL}"))
+
+        with pytest.raises(ConversionError) as raised:
+            _render(error_file)
+
+        assert SENTINEL not in str(raised.value)
+        assert raised.value.__cause__ is None
+        assert raised.value.__suppress_context__
+        assert SENTINEL not in caplog.text
+
+    def test_undecodable_file_gets_a_generic_reason_without_the_byte(self):
+        with pytest.raises(ConversionError) as raised:
+            _render(b'{"kind": "\xff"}')
+
+        assert str(raised.value) == "The Docling worker wrote a malformed document mapping error file (not UTF-8)"
+
+    @patch("crosscodex_ingestion.converter.shutil.copy2")
+    async def test_worker_exit_with_a_sentinel_error_file_is_internal_and_unquoted(self, mock_copy2, caplog):
+        caplog.set_level(logging.DEBUG)
+        error_file = _problems_file(_replace(TABLE_UNMATCHED, code=SENTINEL))
+        worker = _document_worker(converter.DOCUMENT_MAPPING_EXIT_CODE, error_file)
+
+        with (
+            patch("crosscodex_ingestion.converter.asyncio.create_subprocess_exec", worker),
+            pytest.raises(ConversionError) as raised,
+        ):
+            await convert_document(
+                "/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, DOC_REGISTRY, mapping=DOC_MAPPING
+            )
+
+        assert SENTINEL not in str(raised.value)
+        assert SENTINEL not in caplog.text
+
+    @patch("crosscodex_ingestion.converter.shutil.copy2")
+    async def test_worker_exit_renders_the_error_file(self, mock_copy2):
+        worker = _document_worker(converter.DOCUMENT_MAPPING_EXIT_CODE, _problems_file(TABLE_UNMATCHED))
+
+        with (
+            patch("crosscodex_ingestion.converter.asyncio.create_subprocess_exec", worker),
+            pytest.raises(StructuredSourceError) as raised,
+        ):
+            await convert_document(
+                "/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, DOC_REGISTRY, mapping=DOC_MAPPING
+            )
+
+        assert str(raised.value) == str(_render(_problems_file(TABLE_UNMATCHED)))
+
+    @pytest.mark.parametrize(
+        ("returncode", "error_file"),
+        [
+            (converter.DOCUMENT_MAPPING_EXIT_CODE, None),
+            (converter.NO_STRUCTURE_EXIT_CODE, None),
+            (converter.REPEATED_IDS_EXIT_CODE, b"table"),
+        ],
+        ids=["mapping_exit_without_file", "no_structure_exit", "repeated_ids_exit"],
+    )
+    @patch("crosscodex_ingestion.converter.shutil.copy2")
+    async def test_mapped_conversion_treats_other_exits_as_internal(self, mock_copy2, returncode, error_file):
+        worker = _document_worker(returncode, error_file)
+
+        with (
+            patch("crosscodex_ingestion.converter.asyncio.create_subprocess_exec", worker),
+            pytest.raises(ConversionError),
+        ):
+            await convert_document(
+                "/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, DOC_REGISTRY, mapping=DOC_MAPPING
+            )
+
+    async def test_fallback_conversion_treats_the_mapping_exit_as_internal(self):
+        worker = _document_worker(converter.DOCUMENT_MAPPING_EXIT_CODE, _problems_file(TABLE_UNMATCHED))
+
+        with (
+            patch("crosscodex_ingestion.converter.shutil.copy2"),
+            patch("crosscodex_ingestion.converter.asyncio.create_subprocess_exec", worker),
+            pytest.raises(ConversionError),
+        ):
+            await convert_document("/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, DOC_REGISTRY)
+
+
+def _job(document: dict = DOCUMENT_MAPPING, limits: StructuredLimits = MAPPING_LIMITS) -> dict:
+    return {"html_profiles": [], "mapping": {"document": document, "sha256": "d" * 64}, "limits": asdict(limits)}
+
+
+def _element(kind: str, content: str, page: int = 1, **extra) -> dict:
+    return {"type": kind, "content": content, "page": page, "level": 1 if kind == "heading" else None, **extra}
+
+
+def _asvs_table(*body: list[str], page: int = 2) -> dict:
+    rows = [["#", "Description", "Level"], *body]
+    return _element("table", "| table |", page, cells=rows, header_rows=1, row_pages=[page] * len(rows))
+
+
+def _x_table(*body: list[str], page: int = 3) -> dict:
+    rows = [["ID", "Text"], *body]
+    return _element("table", "| table |", page, cells=rows, header_rows=1, row_pages=[page] * len(rows))
+
+
+def _readable_layout() -> list[dict]:
+    """Layout DOCUMENT_MAPPING reads whole: two headings, a table with one unreadable row, a second table, a line."""
+    return [
+        _element("heading", "V1 Encoding"),
+        _element("heading", "V1.1 Architecture"),
+        _asvs_table(["1.1.1", "Verify x.", "1"], ["n/a", "unread", "1"]),
+        _x_table(["X1", "Extra."]),
+        _element("paragraph", "V1.1.L1 A numbered line.", 4),
+    ]
+
+
+def _structure(warnings: list[str]) -> dict:
+    return {
+        "heading_count": 2,
+        "table_count": 2,
+        "max_heading_depth": 1,
+        "unparented_count": 3,
+        "fragment_count": 0,
+        "table_rejoin_count": 0,
+        "warnings": warnings,
+    }
+
+
+class TestRunDocumentMapping:
+    """The worker's mapping step: the structure on success, a coded error file, or a class name on stderr."""
+
+    def test_success_records_the_mapping_and_appends_drops_and_warning(self, tmp_path):
+        extractor_drop = {"type": "furniture", "page": 1, "reason": "running header"}
+        metadata = {
+            "element_count": 5,
+            "detected_format": "pdf",
+            "page_count": 4,
+            "title": "T",
+            "dropped": [extractor_drop],
+        }
+
+        elements = run_document_mapping(
+            _readable_layout(), metadata, _structure(["table_rejoined"]), _job(), tmp_path / ERROR_FILE_NAME
+        )
+
+        assert [e["id"] for e in elements if e["id"] is not None] == ["V1", "V1.1", "V1.1.1", "V1.1.L1", "V1.X1"]
+        assert metadata["element_count"] == len(elements)
+        assert metadata["structure_method"] == "mapping"
+        assert metadata["source"] == {
+            "kind": "document",
+            "format": "pdf",
+            "mapping": {"id": "example-1.0-pdf", "sha256": "d" * 64, "mapping_version": 1},
+            "catalog_version": "1.0",
+            "node_count": 5,
+        }
+        assert metadata["dropped"][0] == extractor_drop
+        assert [d["type"] for d in metadata["dropped"]] == ["furniture", "row"]
+        assert metadata["structure"]["warnings"] == ["table_rejoined", "mapping_rows_dropped"]
+        assert not (tmp_path / ERROR_FILE_NAME).exists()
+
+    def test_success_without_dropped_rows_adds_no_warning(self, tmp_path):
+        layout = [e for e in _readable_layout() if e["type"] != "table"] + [_x_table(["X1", "Extra."])]
+        layout.insert(2, _asvs_table(["1.1.1", "Verify x.", "1"]))
+        metadata = {"dropped": []}
+
+        run_document_mapping(layout, metadata, _structure([]), _job(), tmp_path / ERROR_FILE_NAME)
+
+        assert metadata["structure"]["warnings"] == []
+        assert metadata["dropped"] == []
+
+    def test_catalog_version_is_null_without_a_version(self, tmp_path):
+        document = {k: v for k, v in DOCUMENT_MAPPING.items() if k != "version"}
+        metadata = {"dropped": []}
+
+        run_document_mapping(_readable_layout(), metadata, _structure([]), _job(document), tmp_path / ERROR_FILE_NAME)
+
+        assert metadata["source"]["catalog_version"] is None
+
+    def test_problems_are_written_as_codes_and_exit_with_the_mapping_code(self, tmp_path):
+        layout = [_element("heading", f"Intro {SENTINEL}"), _element("paragraph", SENTINEL)]
+
+        with pytest.raises(SystemExit) as raised:
+            run_document_mapping(layout, {"dropped": []}, _structure([]), _job(), tmp_path / ERROR_FILE_NAME)
+
+        assert raised.value.code == converter.DOCUMENT_MAPPING_EXIT_CODE
+        error = json.loads((tmp_path / ERROR_FILE_NAME).read_text())
+        assert error == {
+            "kind": "problems",
+            "mapping": "example-1.0-pdf",
+            "count": 5,
+            "problems": [
+                {"code": "heading_rule_unmatched", "selector": "document.headings", "total": 1},
+                {"code": "table_rule_unmatched", "selector": "document.tables[0]", "total": 0},
+                {"code": "table_rule_unmatched", "selector": "document.tables[1]", "total": 0},
+                {"code": "line_rule_unmatched", "selector": "document.lines", "total": 1},
+                {"code": "prefix_rule_unmatched", "selector": "document.parent"},
+            ],
+        }
+        assert str(_render((tmp_path / ERROR_FILE_NAME).read_bytes())).startswith("5 problems in document")
+
+    def test_locations_are_written_with_page_and_anchor_and_render_back(self, tmp_path):
+        layout = _readable_layout()
+        layout.insert(2, _element("heading", "V1.1 Architecture", 2))
+        layout.append(_element("paragraph", "V9.1.L1 An orphan.", None))
+
+        with pytest.raises(SystemExit):
+            run_document_mapping(layout, {"dropped": []}, _structure([]), _job(), tmp_path / ERROR_FILE_NAME)
+
+        error_file = (tmp_path / ERROR_FILE_NAME).read_bytes()
+        problems = json.loads(error_file)["problems"]
+        assert problems == [
+            {"code": "duplicate_id", "location": {"page": 2, "heading": 3}, "other": {"page": 1, "heading": 2}},
+            {"code": "missing_prefix_parent", "selector": "document.parent", "location": {"page": None, "line": 2}},
+            {"code": "group_without_children", "location": {"page": None, "line": 2}},
+        ]
+        assert _render(error_file).locations == ["page 2, heading 3", "line 2", "line 2"]
+
+    def test_a_limit_is_written_naming_the_setting(self, tmp_path):
+        limits = StructuredLimits(**{**asdict(MAPPING_LIMITS), "max_cell_length": 3})
+
+        with pytest.raises(SystemExit) as raised:
+            run_document_mapping(
+                _readable_layout(), {"dropped": []}, _structure([]), _job(limits=limits), tmp_path / ERROR_FILE_NAME
+            )
+
+        assert raised.value.code == converter.DOCUMENT_MAPPING_EXIT_CODE
+        error_file = (tmp_path / ERROR_FILE_NAME).read_bytes()
+        assert json.loads(error_file) == {
+            "kind": "limit",
+            "mapping": "example-1.0-pdf",
+            "setting": "max_cell_length",
+            "limit": 3,
+        }
+        assert isinstance(_render(error_file, limits), DocumentLimitError)
+
+    @pytest.mark.parametrize(
+        ("target", "exception"),
+        [
+            ("crosscodex_ingestion.converter.apply_mapping", KeyError(SENTINEL)),
+            ("crosscodex_ingestion.converter.compile_patterns", MappingError(SENTINEL)),
+        ],
+        ids=["apply_mapping", "compile_patterns"],
+    )
+    def test_unexpected_exception_writes_only_its_class_name(self, tmp_path, capsys, target, exception):
+        with patch(target, side_effect=exception), pytest.raises(SystemExit) as raised:
+            run_document_mapping(
+                _readable_layout(), {"dropped": []}, _structure([]), _job(), tmp_path / ERROR_FILE_NAME
+            )
+
+        assert raised.value.code not in (0, converter.DOCUMENT_MAPPING_EXIT_CODE)
+        stderr = capsys.readouterr().err
+        assert stderr == f"{type(exception).__name__}\n"
+        assert SENTINEL not in stderr
+        assert raised.value.__context__ is None
+        assert not (tmp_path / ERROR_FILE_NAME).exists()
+
+
+TXT_MAPPING = Mapping.from_document(
+    {
+        "mapping_version": 1,
+        "id": "example-1.0-txt",
+        "title": "Example",
+        "version": "1.0",
+        "source": {"format": "txt", "release": "https://example.org/example.txt"},
+        "document": {"lines": {"match": r"(?P<id>R\d+) (?P<text>.+)"}, "parent": {"nearest_heading": {}}},
+    },
+    "a" * 64,
+    "test",
+)
+
+
+class TestRealWorkerDocumentMapping:
+    """The real worker reads plain text (no models needed) through a document mapping."""
+
+    async def test_txt_mapping_output_validates_and_names_the_mapping(self, tmp_path):
+        source = tmp_path / "input.txt"
+        source.write_text("R1 First requirement.\ncontinued.\n\nR2 Second.\n")
+
+        result = await convert_document(
+            str(source), "txt", IngestionSettings(), PROFILES, MAPPINGS, mapping=TXT_MAPPING
+        )
+
+        validate_output(result)
+        assert [(e["id"], e["text"]) for e in result["elements"]] == [
+            ("R1", "First requirement. continued."),
+            ("R2", "Second."),
+        ]
+        assert result["metadata"]["structure_method"] == "mapping"
+        assert result["metadata"]["source"]["mapping"] == {
+            "id": "example-1.0-txt",
+            "sha256": "a" * 64,
+            "mapping_version": 1,
+        }
+
+    async def test_txt_mapping_that_matches_nothing_fails_with_coded_problems(self, tmp_path):
+        source = tmp_path / "input.txt"
+        source.write_text(f"Just prose about {SENTINEL}.\n")
+
+        with pytest.raises(StructuredSourceError) as raised:
+            await convert_document(str(source), "txt", IngestionSettings(), PROFILES, MAPPINGS, mapping=TXT_MAPPING)
+
+        assert str(raised.value) == (
+            "Problem in document (mapping example-1.0-txt): document.lines matched none of the 1 text lines in this "
+            "txt document. Check the source against the mapping's release, or use another mapping for txt: none."
+        )
+
+    @pytest.mark.integration
+    @pytest.mark.skipif(
+        not ARTIFACTS or not Path(ARTIFACTS).is_dir(), reason="DOCLING_ARTIFACTS_PATH models directory not available"
+    )
+    async def test_mapping_on_textless_pdf_fails_unmatched(self):
+        source = Path(__file__).parent.parent / "fixtures" / "documents" / "sample.pdf"
+
+        with pytest.raises(StructuredSourceError) as raised:
+            await convert_document(
+                str(source),
+                "pdf",
+                IngestionSettings(docling_artifacts_path=ARTIFACTS),
+                PROFILES,
+                MAPPINGS,
+                mapping=DOC_MAPPING,
+            )
+
+        codes = [problem.split(" ", 1)[0] for problem in raised.value.problems]
+        assert codes[:4] == ["document.headings", "document.tables[0]", "document.tables[1]", "document.lines"]

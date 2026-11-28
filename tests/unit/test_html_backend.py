@@ -4,6 +4,10 @@ These run real Docling HTML conversion (no model downloads, no subprocess) becau
 behaviour under test is how Docling's parser sees the markup, which mocks cannot show.
 """
 
+import io
+import json
+import runpy
+import sys
 from pathlib import Path
 
 import pytest
@@ -256,9 +260,34 @@ class TestBalanceGuard:
         assert "Body" in text
 
 
-def test_worker_script_registers_the_profile_backend_for_html():
-    assert "html_backend_for(" in converter._WORKER_SCRIPT
-    assert "HTMLFormatOption(backend=backend)" in converter._WORKER_SCRIPT
+def test_worker_script_registers_the_profile_backend_for_html(tmp_path, monkeypatch):
+    """The real worker script, run in-process, builds its converter with the stdin profiles' backend for HTML."""
+    profiles = load_html_profiles("").profiles
+    built = []
+    real_build = converter.build_document_converter
+
+    def spy(format_hint, artifacts_path, html_backend, pdf_backend):
+        built.append((format_hint, html_backend, real_build(format_hint, artifacts_path, html_backend, pdf_backend)))
+        return built[-1][2]
+
+    output = tmp_path / "out.json"
+    argv = ["worker.py", str(EURLEX_GDPR), str(output), "html", "0", "0", "0", str(tmp_path), "10"]
+    monkeypatch.setattr(converter, "build_document_converter", spy)
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"html_profiles": [p.to_json() for p in profiles]})))
+    script = tmp_path / "worker.py"
+    script.write_text(converter._WORKER_SCRIPT)
+
+    runpy.run_path(str(script), run_name="__main__")
+
+    [(format_hint, backend, document_converter)] = built
+    assert format_hint == "html"
+    assert issubclass(backend, SiteChromeStrippingHTMLBackend)
+    assert [p.id for p in backend.profiles] == [p.id for p in profiles]
+    assert document_converter.allowed_formats == [InputFormat.HTML]
+    assert document_converter.format_to_options[InputFormat.HTML].backend is backend
+    # The registered backend is the one that converted the page: it applied the EUR-Lex profile.
+    assert json.loads(output.read_text())["metadata"]["html_profile"]["id"] == "eur-lex-oj"
 
 
 EURLEX_GDPR = FIXTURE.parent / "eurlex-gdpr-32016R0679.html"

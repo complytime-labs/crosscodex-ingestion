@@ -213,17 +213,16 @@ gave structured sources.
   - `No controls found in this <format> document: it has no headings, tables or numbered lines the fallback structurer recognises. Convert it with a document mapping for <format>; registered: <ids>.`
   - `The fallback structurer found controls in this <format> document (method <tier>), but their identifiers repeat, so they do not form a catalog. Convert it with a document mapping for <format>; registered: <ids>.`
 
-  `<ids>` is `none yet` when no mapping is registered for the format.
+  `<ids>` is `none` when no mapping is registered for the format.
 
-  The message's advice to use a document mapping is forward-looking: document mappings are planned (issue #38,
-  phase 3) and none exist yet.
+  The message's advice to use a document mapping applies from 1.6, when document mappings exist (see "1.6").
 
 ## 1.5: table cells and layout repair
 
 `metadata.structure.table_rejoin_count` is required from 1.5, and the `metadata.dropped[].type` enum gains
 `row`, `furniture` and `paragraph`. 1.0 to 1.4 outputs still validate: the schema's version gates
 reject the new field and the three new `type` values below 1.5, so the requirement and the values apply
-only when `schema_version` is `1.5`. A copy of the schema older than 1.5 rejects a 1.5 output, so
+only when `schema_version` is `1.5` or `1.6`. A copy of the schema older than 1.5 rejects a 1.5 output, so
 validate with a copy at least as new as the output.
 
 `paragraph` was already emitted by the plain-text fallback ("fewer than 5 words") but was
@@ -239,8 +238,7 @@ fallback structurer reads it:
   the structure tree by `structured.emit_elements`, which never copies layout fields, and the closed element
   schema (`additionalProperties: false`) would reject one if it leaked. Only `row_pages` is read today, by
   `measure_structure` (for `table_rejoin_count`) and by the table tier, so a control's `page` is its row's
-  page, not the page the table started on. `cells` and `header_rows` are for phase 3's document mappings
-  (issue #38); nothing reads them yet.
+  page, not the page the table started on. `cells` and `header_rows` are read only by document mappings (1.6, `document_mapping.py`).
 - **Rejoin.** A PDF table continued on the next page is emitted as one table element (see "Rejoin rule").
   Each repeated header row removed from a later part is a `dropped` entry of type `row`:
   `repeated header row of a table continued from page {a}; removed when the parts were rejoined`, where
@@ -288,3 +286,31 @@ counts as outside the margin, so an unknown position never removes text. Items D
 headers and footers are skipped by the extractor as before and are not listed. The three numbers are frozen
 in `layout_repair.py` (`FURNITURE_MIN_PAGES`, `FURNITURE_MARGIN`, `FURNITURE_MAX_CHARS`), not configuration,
 so the service version reproduces a result.
+
+## 1.6: document mappings
+
+`metadata.source` may be the new `documentSource`, `metadata.dropped[].type` gains `section`, and
+`metadata.structure.warnings` may contain `mapping_rows_dropped`. 1.0 to 1.5 outputs still validate: the schema's
+version gates reject `documentSource` and `section` below 1.6, and a copy older than 1.6 rejects a 1.6 output that
+uses them, so validate with a copy at least as new as the output. Nothing new is required, so a document
+converted without a mapping differs from 1.5 only in `schema_version`.
+
+- `documentSource` is `{kind: "document", format (pdf | docx | html | txt), mapping {id, sha256, mapping_version},
+  catalog_version, node_count}`. The schema selects it when `kind` is `document` (and `structuredSource`
+  otherwise) so a validation error names a field. It has no `unmapped_fields`. The `mapping.sha256` is the hash of
+  the mapping file, which includes the PDF backend, folds and patterns, so the result is reproducible without a
+  further output field.
+- `structure_method` is `mapping` exactly when `metadata.source.mapping` is present. The rule is unchanged and
+  now covers documents. A document mapping produces roles `group` and `control` only; `section` stays with the
+  fallback.
+- `section` is a `dropped` type: a heading matched by `document.drop.sections[i]`, removed with the elements
+  after it. The other types a mapping writes are `row`, `table`, `paragraph`, `furniture` and `heading`, with
+  reasons that hold only mapping paths and integers (see Output format, "Document mappings"). A `row` entry now
+  also means an unread table row, not only a repeated header removed on rejoin; its reason says which.
+- A `heading` entry for a removed childless group is appended after the other entries; `dropped` is otherwise in
+  document order.
+- `mapping_rows_dropped` is appended to `warnings` after `measure_structure`, so `metadata.structure` still
+  measures the layout.
+- The mapping runs in the Docling worker after layout repair. Its problems reach the parent only as codes and
+  integers, which the parent renders from its own templates (see `docs/dev/architecture.md`, "Document
+  mappings").

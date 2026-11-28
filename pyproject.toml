@@ -28,6 +28,7 @@ dependencies = [
     "beautifulsoup4>=4.12.0,<5",
     "torch>=2.15.0,<2.16",
     "torchvision>=0.29.1,<0.30",
+    "google-re2==1.1.20251105",
 ]
 
 [dependency-groups]
@@ -68,8 +69,11 @@ testpaths = ["tests"]
 pythonpath = ["src", "scripts"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# The full-document acceptance run downloads sources and takes about 15 minutes: only `task test:acceptance` runs it.
+addopts = "-m 'not acceptance'"
 markers = [
     "integration: marks tests as integration tests (may be slow, require external dependencies)",
+    "acceptance: full-document acceptance (spec U4); downloads sources, needs models; run by task test:acceptance",
 ]
 
 [tool.mypy]

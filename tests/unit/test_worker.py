@@ -5,6 +5,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -18,16 +19,18 @@ from crosscodex_ingestion.converter import (
     DocumentLimitError,
     NoDocumentStructureError,
     RepeatedControlIdsError,
+    _document_mapping_error,
 )
 from crosscodex_ingestion.html_profile import load_html_profiles
-from crosscodex_ingestion.mapping import load_registry
+from crosscodex_ingestion.mapping import Mapping, MappingRegistry, load_registry
 from crosscodex_ingestion.nats_connection import NATS_UNAVAILABLE_MESSAGE
 from crosscodex_ingestion.output_schema import SCHEMA_VERSION, validate_output
 from crosscodex_ingestion.quality import measure_structure
 from crosscodex_ingestion.state import DocumentRecord, MemoryStateBackend
 from crosscodex_ingestion.storage import FilesystemStorage
-from crosscodex_ingestion.structured import StructuredSourceError
+from crosscodex_ingestion.structured import StructuredLimits, StructuredSourceError
 from crosscodex_ingestion.worker import (
+    ERROR_CODE_RESOURCE_EXHAUSTED,
     ERROR_CODE_UNAVAILABLE,
     JOB_STATUS_FAILED,
     SHUTDOWN_ERROR,
@@ -302,6 +305,49 @@ async def test_run_conversion_timeout(settings, state_backend, storage_backend, 
     assert final_record.status == 4
     assert final_record.error is not None
     assert final_record.error["code"] == 5  # RESOURCE_EXHAUSTED
+
+
+@pytest.mark.asyncio
+async def test_document_mapping_limit_is_resource_exhausted(settings, state_backend, storage_backend, audit_publisher):
+    """A structured limit under a document mapping, as the converter renders it, is the client's RESOURCE_EXHAUSTED."""
+    mapping = Mapping.from_document(
+        {
+            "mapping_version": 1,
+            "id": "example-1.0-pdf",
+            "title": "Example",
+            "source": {"format": "pdf", "release": "https://example.org/example.pdf"},
+            "document": {"lines": {"match": r"(?P<id>R\d+) (?P<text>.+)"}, "parent": {"nearest_heading": {}}},
+        },
+        "a" * 64,
+        "test",
+    )
+    limit = StructuredLimits.from_settings(settings).max_id_length
+    error_file = json.dumps({"kind": "limit", "mapping": mapping.id, "setting": "max_id_length", "limit": limit})
+    error = _document_mapping_error(error_file.encode(), mapping, [], StructuredLimits.from_settings(settings))
+    await state_backend.create(
+        DocumentRecord(document_id="doc-ml", tenant_id="tenant-ml", status=1, metadata={"mime_type": "application/pdf"})
+    )
+
+    with patch("crosscodex_ingestion.worker.convert_document", side_effect=error):
+        await run_conversion(
+            document_id="doc-ml",
+            tenant_id="tenant-ml",
+            content=b"%PDF-1.4 test content",
+            source_uri=None,
+            metadata={"mime_type": "application/pdf"},
+            settings=settings,
+            state=state_backend,
+            storage=storage_backend,
+            attestation=None,
+            audit=audit_publisher,
+            mappings=REGISTRY,
+            html_profiles=PROFILES,
+        )
+
+    record = await state_backend.get("tenant-ml", "doc-ml")
+    assert record is not None
+    assert record.error == {"code": ERROR_CODE_RESOURCE_EXHAUSTED, "message": str(error)}
+    assert "MAX_ID_LENGTH" in record.error["message"]
 
 
 @pytest.mark.asyncio
@@ -1196,6 +1242,7 @@ async def _run_structured(
     settings=None,
     attestation=None,
     source_uri=None,
+    mappings=REGISTRY,
 ):
     """Submit a PENDING record and run the pipeline; by default for ASVS JSON with the ASVS mapping."""
     if metadata is None:
@@ -1212,7 +1259,7 @@ async def _run_structured(
         storage=storage_backend,
         attestation=attestation,
         audit=audit_publisher,
-        mappings=REGISTRY,
+        mappings=mappings,
         html_profiles=PROFILES,
     )
     return await state_backend.get("tenant-s", "doc-s")
@@ -1363,7 +1410,8 @@ class TestStructuredConversion:
         assert record.error["message"] == (
             "The input is json, which is read through a mapping: set ConvertDocumentRequest.mapping to the ID of a "
             "registered mapping. Registered mappings: mitre-attack-enterprise-17.1-techniques-xlsx, "
-            "nist-csf-2.0-core-xlsx, nist-sp800-53r5-catalog-xlsx, owasp-asvs-5.0.0-csv, owasp-asvs-5.0.0-json."
+            "nist-csf-2.0-core-xlsx, nist-sp800-53b-pdf, nist-sp800-53r5-catalog-xlsx, owasp-asvs-5.0.0-csv, "
+            "owasp-asvs-5.0.0-json, owasp-asvs-5.0.0-pdf."
         )
 
     async def test_input_of_another_format_than_the_mapping_reads_fails(
@@ -1490,6 +1538,187 @@ class TestStructuredConversion:
 
         assert record.status == 3
         assert mock_fetch.call_args.kwargs["expected_format"] == "json"
+
+
+def _document_mapping(fmt: str, mapping_id: str) -> Mapping:
+    return Mapping.from_document(
+        {
+            "mapping_version": 1,
+            "id": mapping_id,
+            "title": "Example",
+            "source": {"format": fmt, "release": "https://example.org/example"},
+            "document": {"lines": {"match": r"(?P<id>R\d+) (?P<text>.+)"}, "parent": {"nearest_heading": {}}},
+        },
+        "b" * 64,
+        "test",
+    )
+
+
+PDF_MAPPING = _document_mapping("pdf", "example-pdf")
+HTML_MAPPING = _document_mapping("html", "example-html")
+DOCUMENT_REGISTRY = MappingRegistry({m.id: m for m in (PDF_MAPPING, HTML_MAPPING, ASVS)})
+
+
+def _mapped_output(mapped: Mapping, source_overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A conforming output that records *mapped* as its source; *source_overrides* replace recorded fields."""
+    output = conforming_output()
+    output["metadata"]["structure_method"] = "mapping"
+    output["metadata"]["source"] = {
+        "kind": "document",
+        "format": mapped.format,
+        "mapping": {"id": mapped.id, "sha256": mapped.sha256, "mapping_version": 1},
+        "catalog_version": None,
+        "node_count": 2,
+    }
+    output["metadata"]["source"].update(source_overrides or {})
+    return output
+
+
+SAMPLE_PDF = (Path(__file__).parent.parent / "fixtures" / "documents" / "sample.pdf").read_bytes()
+
+
+class TestDocumentMappingRouting:
+    """A document mapping takes the sniffed document path, then must agree with the sniffed format."""
+
+    async def _run(
+        self, state_backend, storage_backend, audit_publisher, mapping, content, mime_type="application/pdf"
+    ):
+        metadata = {"mapping_id": mapping.id, "mapping_sha256": mapping.sha256, "mime_type": mime_type}
+        return await _run_structured(
+            state_backend,
+            storage_backend,
+            audit_publisher,
+            content=content,
+            metadata=metadata,
+            mappings=DOCUMENT_REGISTRY,
+        )
+
+    async def test_pdf_is_sniffed_and_reaches_convert_document_with_the_mapping(
+        self, state_backend, storage_backend, audit_publisher
+    ):
+        with (
+            patch("crosscodex_ingestion.worker.convert_document", return_value=_mapped_output(PDF_MAPPING)) as document,
+            patch("crosscodex_ingestion.worker.convert_structured") as structured,
+        ):
+            await self._run(state_backend, storage_backend, audit_publisher, PDF_MAPPING, SAMPLE_PDF)
+
+        structured.assert_not_called()
+        assert document.call_args.args[1] == "pdf"
+        assert document.call_args.kwargs["mapping"] is PDF_MAPPING
+
+    async def test_pdf_with_an_html_mapping_fails_with_the_document_remedy(
+        self, state_backend, storage_backend, audit_publisher
+    ):
+        with patch("crosscodex_ingestion.worker.convert_document") as document:
+            record = await self._run(state_backend, storage_backend, audit_publisher, HTML_MAPPING, SAMPLE_PDF)
+
+        document.assert_not_called()
+        assert record.error == {
+            "code": 1,
+            "message": "The input is pdf, but mapping example-html reads html documents. "
+            "Convert it without a mapping, or with a mapping for pdf: example-pdf.",
+        }
+
+    async def test_document_remedy_says_none_when_no_mapping_reads_the_sniffed_format(
+        self, state_backend, storage_backend, audit_publisher
+    ):
+        record = await self._run(
+            state_backend, storage_backend, audit_publisher, PDF_MAPPING, b"plain text", mime_type="text/plain"
+        )
+
+        assert record.error["message"] == (
+            "The input is txt, but mapping example-pdf reads pdf documents. "
+            "Convert it without a mapping, or with a mapping for txt: none."
+        )
+
+    async def test_json_with_a_pdf_mapping_fails_with_the_structured_remedy(
+        self, state_backend, storage_backend, audit_publisher
+    ):
+        with patch("crosscodex_ingestion.worker.convert_structured") as structured:
+            record = await self._run(
+                state_backend, storage_backend, audit_publisher, PDF_MAPPING, ASVS_JSON, mime_type="application/json"
+            )
+
+        structured.assert_not_called()
+        assert record.error == {
+            "code": 1,
+            "message": "The input is json, but mapping example-pdf reads pdf documents. "
+            "Name a mapping for json: owasp-asvs-5.0.0-json.",
+        }
+
+    async def test_pdf_format_not_allowed_fails(self, state_backend, storage_backend, audit_publisher):
+        record = await _run_structured(
+            state_backend,
+            storage_backend,
+            audit_publisher,
+            content=SAMPLE_PDF,
+            metadata={"mapping_id": PDF_MAPPING.id, "mapping_sha256": PDF_MAPPING.sha256},
+            settings=IngestionSettings(allowed_formats="json"),
+            mappings=DOCUMENT_REGISTRY,
+        )
+
+        assert "'pdf' is not in allowed formats" in record.error["message"]
+
+    async def test_url_source_is_sniffed_not_fetched_as_the_mapping_format(
+        self, state_backend, storage_backend, audit_publisher
+    ):
+        with (
+            patch("crosscodex_ingestion.worker.validate_url"),
+            patch("crosscodex_ingestion.worker.fetch_url") as mock_fetch,
+            patch("crosscodex_ingestion.worker.convert_document", return_value=_mapped_output(PDF_MAPPING)),
+            patch("pathlib.Path.read_bytes", return_value=SAMPLE_PDF),
+        ):
+            mock_fetch.return_value.__enter__ = Mock(return_value=("/tmp/x.pdf", "pdf"))
+            mock_fetch.return_value.__exit__ = Mock(return_value=False)
+            await _run_structured(
+                state_backend,
+                storage_backend,
+                audit_publisher,
+                metadata={"mapping_id": PDF_MAPPING.id, "mapping_sha256": PDF_MAPPING.sha256},
+                source_uri="https://example.org/download/1",
+                mappings=DOCUMENT_REGISTRY,
+            )
+
+        assert mock_fetch.call_args.kwargs["expected_format"] is None
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            {"mapping": {"id": "other", "sha256": PDF_MAPPING.sha256, "mapping_version": 1}},
+            {"mapping": {"id": PDF_MAPPING.id, "sha256": "c" * 64, "mapping_version": 1}},
+            {"format": "html"},
+        ],
+        ids=["id", "sha256", "format"],
+    )
+    async def test_output_recording_another_mapping_is_an_internal_error(
+        self, state_backend, storage_backend, audit_publisher, source
+    ):
+        with patch("crosscodex_ingestion.worker.convert_document", return_value=_mapped_output(PDF_MAPPING, source)):
+            record = await self._run(state_backend, storage_backend, audit_publisher, PDF_MAPPING, SAMPLE_PDF)
+
+        assert record.error["code"] == 6
+        assert PDF_MAPPING.id not in record.error["message"]
+        assert "internal error" in record.error["message"]
+
+    async def test_document_source_error_is_invalid_argument_and_audited_redacted(
+        self, state_backend, storage_backend, audit_publisher
+    ):
+        error = StructuredSourceError(
+            PDF_MAPPING.id, ["document.lines selected none of the lines."], ["document.lines"], 1, subject="document"
+        )
+
+        with patch("crosscodex_ingestion.worker.convert_document", side_effect=error):
+            record = await self._run(state_backend, storage_backend, audit_publisher, PDF_MAPPING, SAMPLE_PDF)
+
+        assert record.error["code"] == 1
+        assert record.error["message"] == str(error)
+        assert record.error["details"] == error.details
+        message, details = error.redacted()
+        assert audit_publisher.publish.call_args.kwargs["event"]["error"] == {
+            "code": 1,
+            "message": message,
+            "details": details,
+        }
 
 
 async def test_run_conversion_passes_the_html_profiles_to_the_converter(tmp_path):

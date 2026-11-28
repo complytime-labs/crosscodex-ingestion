@@ -40,3 +40,10 @@ nist-csf-2.0/
   National Institute of Standards and Technology, https://www.nist.gov/cyberframework
   A work of the United States Government, not subject to copyright in the United States
   (17 U.S.C. 105).
+
+sp800-53b-control-baselines.xlsx
+  NIST SP 800-53B control baselines spreadsheet, unchanged:
+  https://csrc.nist.gov/files/pubs/sp/800/53/b/upd1/final/docs/sp800-53b-control-baselines.xlsx
+  SHA-256 0b6c2bfe0ffc9f3a7af9a5bad9375cf1b7ac5fb19402109a5bb41e3bba950335, retrieved 2026-11-27. A work of
+  the U.S. Government, not subject to copyright protection in the United States (17 U.S.C. 105).
+  tests/fixtures/layout/nist-sp800-53b-mapping-excerpt/oracle.json is derived from it (families PL and PM).

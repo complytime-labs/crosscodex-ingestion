@@ -17,6 +17,7 @@ from docling_core.types.doc import DoclingDocument
 from crosscodex_ingestion.extractor import ExtractionResult, extract_elements
 from crosscodex_ingestion.fallback import go_fields, structure_layout
 from crosscodex_ingestion.layout_repair import find_furniture
+from crosscodex_ingestion.mapping import load_mapping_file
 from crosscodex_ingestion.quality import measure_structure
 from tests.fixtures.layout.expectations import (
     ASVS,
@@ -31,6 +32,15 @@ from tests.fixtures.layout.expectations import (
 )
 
 LAYOUTS = Path(__file__).parent.parent / "fixtures" / "layout"
+MAPPINGS = Path(__file__).parent.parent.parent / "src" / "crosscodex_ingestion" / "mappings"
+# Captures read through a document mapping (tests/unit/test_document_mapping_fixtures.py), each with that mapping.
+MAPPING_CASES = {
+    "owasp-asvs-5.0.0-mapping-excerpt": MAPPINGS / "owasp-asvs-5.0.0-pdf.yaml",
+    "owasp-asvs-5.0.0-excerpt-pypdfium2": MAPPINGS / "owasp-asvs-5.0.0-pdf.yaml",
+    "nist-sp800-53b-mapping-excerpt": MAPPINGS / "nist-sp800-53b-pdf.yaml",
+}
+# Captures are plain JSON in Git, not LFS (spec U4), so each stays small.
+MAX_CAPTURE_BYTES = 2_000_000
 # The ASVS PDF prints a requirement's ID without the "V" its Shortcode has in the JSON release (1.2.3 is V1.2.3).
 ASVS_SHORTCODE_PREFIX = "V"
 
@@ -64,10 +74,27 @@ def _asvs_parents(table: dict[str, Any], oracle: dict[str, str]) -> set[str]:
     return {oracle[rid] for rid in ids if rid in oracle}
 
 
-@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("case", [*CASES, *MAPPING_CASES])
 def test_roundtrip_markdown_matches_capture(case: str) -> None:
     captured = (LAYOUTS / case / "export.md").read_text(encoding="utf-8")
     assert _doc(case).export_to_markdown() == captured
+
+
+@pytest.mark.parametrize("case", sorted(MAPPING_CASES))
+def test_capture_backend_matches_mapping(case: str) -> None:
+    captured = json.loads((LAYOUTS / case / "capture.json").read_text(encoding="utf-8"))
+    declared = load_mapping_file(MAPPING_CASES[case]).document["document"].get("pdf_backend", "docling_parse")
+    assert captured == {"pdf_backend": declared}
+
+
+def test_every_backend_record_belongs_to_a_mapping_case() -> None:
+    # A capture with capture.json is read through a mapping, so its backend must be checked against it.
+    assert {path.parent.name for path in LAYOUTS.glob("*/capture.json")} == set(MAPPING_CASES)
+
+
+@pytest.mark.parametrize("capture", sorted(LAYOUTS.glob("*/docling.json")), ids=lambda path: path.parent.name)
+def test_capture_stays_under_two_megabytes(capture: Path) -> None:
+    assert capture.stat().st_size < MAX_CAPTURE_BYTES
 
 
 def test_asvs_join_count() -> None:

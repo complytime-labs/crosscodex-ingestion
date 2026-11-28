@@ -179,7 +179,7 @@ async def test_prose_only_text_fails_with_no_structure(grpc_server_and_channel):
     assert final.document.error.code == common_pb2.ERROR_CODE_INVALID_ARGUMENT
     assert final.document.error.message == (
         "No controls found in this txt document: it has no headings, tables or numbered lines the fallback "
-        "structurer recognises. Convert it with a document mapping for txt; registered: none yet."
+        "structurer recognises. Convert it with a document mapping for txt; registered: none."
     )
     assert not final.document.structured_json_uri
 

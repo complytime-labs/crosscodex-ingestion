@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator
 from crosscodex_ingestion.output_schema import SCHEMA_VERSION, OutputSchemaError, validate_output
 from crosscodex_ingestion.quality import measure_structure
 from crosscodex_ingestion.structured import TreeNode, emit_elements
-from tests.unit.output_samples import conforming_output, structured_output
+from tests.unit.output_samples import conforming_output, document_output, structured_output
 
 
 def _violation(output: dict) -> OutputSchemaError:
@@ -22,9 +22,9 @@ def _at_version(output: dict, version: str) -> dict:
     """*output* declared as *version*, without the metadata fields added after it:
     structure_method (1.4) and structure.table_rejoin_count (1.5)."""
     output["schema_version"] = version
-    if version != "1.5":
+    if version not in ("1.5", "1.6"):
         output["metadata"].get("structure", {}).pop("table_rejoin_count", None)
-    if version not in ("1.4", "1.5"):
+    if version not in ("1.4", "1.5", "1.6"):
         output["metadata"].pop("structure_method")
     return output
 
@@ -263,8 +263,8 @@ class TestReferenceViolations:
 class TestStructuredSourceFields:
     """Schema 1.1 adds source ids, titles, properties and metadata.source, all optional."""
 
-    def test_this_service_emits_1_5(self):
-        assert SCHEMA_VERSION == "1.5"
+    def test_this_service_emits_1_6(self):
+        assert SCHEMA_VERSION == "1.6"
 
     def test_structured_output_passes(self):
         validate_output(structured_output())
@@ -548,6 +548,99 @@ class TestSchema15:
 
     def test_v13_needs_no_structure_method(self):
         validate_output(_at_version(conforming_output(), "1.3"))
+
+
+class TestSchema16:
+    """Schema 1.6 adds documentSource and dropped type section; the 1.4/1.5 gates extend to it."""
+
+    def test_v16_document_output_with_a_section_drop_validates(self):
+        output = document_output()
+        output["metadata"]["dropped"] = [{"type": "section", "page": 3, "reason": "no child element with an id"}]
+
+        validate_output(output)
+
+    def test_document_output_is_at_the_current_version(self):
+        assert document_output()["schema_version"] == SCHEMA_VERSION == "1.6"
+
+    def test_v15_rejects_a_document_source(self):
+        output = document_output()
+        output["schema_version"] = "1.5"
+
+        assert _violation(output).violations[0].location.startswith("metadata.source")
+
+    def test_v15_rejects_a_section_drop(self):
+        output = _at_version(conforming_output(), "1.5")
+        output["metadata"]["dropped"] = [{"type": "section", "page": 3, "reason": "removed"}]
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0].type"
+
+    def test_v15_still_accepts_its_dropped_types(self):
+        output = _at_version(conforming_output(), "1.5")
+        output["metadata"]["dropped"] = [
+            {"type": t, "page": 1, "reason": "removed"} for t in ("heading", "table", "row", "furniture", "paragraph")
+        ]
+
+        validate_output(output)
+
+    def test_document_source_rejects_unmapped_fields(self):
+        output = document_output()
+        output["metadata"]["source"]["unmapped_fields"] = []
+
+        assert _violation(output).violations[0].location.startswith("metadata.source")
+
+    @pytest.mark.parametrize("field", ["format", "mapping", "node_count", "catalog_version"])
+    def test_document_source_needs_its_fields(self, field):
+        output = document_output()
+        del output["metadata"]["source"][field]
+
+        assert _violation(output).violations[0].location.startswith("metadata.source")
+
+    @pytest.mark.parametrize("fmt", ["json", "csv", "xlsx", "md", ""])
+    def test_document_source_format_is_a_document_format(self, fmt):
+        output = document_output()
+        output["metadata"]["source"]["format"] = fmt
+
+        assert _violation(output).violations[0].location.startswith("metadata.source")
+
+    @pytest.mark.parametrize("fmt", ["pdf", "docx", "html", "txt"])
+    def test_document_source_accepts_each_document_format(self, fmt):
+        output = document_output()
+        output["metadata"]["source"]["format"] = fmt
+
+        validate_output(output)
+
+    def test_document_source_reuses_the_mapping_shape(self):
+        output = document_output()
+        output["metadata"]["source"]["mapping"]["sha256"] = "xyz"
+
+        assert _violation(output).violations[0].location.startswith("metadata.source")
+
+    def test_mapping_method_without_a_source_is_rejected(self):
+        output = conforming_output()
+        output["metadata"]["structure_method"] = "mapping"
+
+        assert _violation(output).violations[0].location.startswith("metadata")
+
+    def test_a_source_mapping_without_the_mapping_method_is_rejected(self):
+        output = document_output()
+        output["metadata"]["structure_method"] = "heading"
+
+        assert _violation(output).violations[0].location == "metadata.structure_method"
+
+    def test_v16_requires_structure_method_and_table_rejoin_count(self):
+        output = conforming_output()
+        del output["metadata"]["structure_method"]
+        del output["metadata"]["structure"]["table_rejoin_count"]
+
+        assert {v.location for v in _violation(output).violations} == {"metadata", "metadata.structure"}
+
+    def test_document_metadata_keeps_html_profile(self):
+        output = document_output()
+        output["metadata"]["detected_format"] = "html"
+        output["metadata"]["source"]["format"] = "html"
+        output["metadata"]["html_profile"] = {"id": "p", "sha256": "b" * 64}
+
+        validate_output(output)
 
 
 def _tree_output(roots: list[TreeNode]) -> dict:

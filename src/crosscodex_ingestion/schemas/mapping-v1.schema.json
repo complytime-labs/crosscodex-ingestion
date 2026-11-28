@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:crosscodex-ingestion:mapping:v1",
   "title": "CrossCodex Ingestion structured-source mapping",
-  "description": "Declares how one publisher release of a structured source (JSON, CSV, XLSX) becomes elements. A JSON source is a tree and uses 'nodes'; a CSV or XLSX source is a table and uses 'rows'.",
+  "description": "Declares how one publisher release of a source becomes elements. A JSON source is a tree and uses 'nodes'; a CSV or XLSX source is a table and uses 'rows'; a PDF, DOCX, HTML or TXT source is a document and uses 'document'.",
   "type": "object",
   "required": ["mapping_version", "id", "title", "source"],
   "additionalProperties": false,
@@ -21,7 +21,7 @@
       "type": "object",
       "required": ["format", "release"],
       "properties": {
-        "format": { "enum": ["json", "csv", "xlsx"] },
+        "format": { "enum": ["json", "csv", "xlsx", "pdf", "docx", "html", "txt"] },
         "release": {
           "description": "Where the publisher releases the file this mapping was written for.",
           "type": "string",
@@ -146,7 +146,8 @@
         },
         "properties": { "$ref": "#/$defs/properties" }
       }
-    }
+    },
+    "document": { "$ref": "#/$defs/document" }
   },
   "allOf": [
     {
@@ -154,6 +155,7 @@
       "then": {
         "required": ["nodes"],
         "not": { "required": ["rows"] },
+        "allOf": [{ "description": "a json mapping has no 'document'", "not": { "required": ["document"] } }],
         "properties": {
           "source": { "properties": { "format": true, "release": true }, "additionalProperties": false }
         }
@@ -164,6 +166,7 @@
       "then": {
         "required": ["rows"],
         "not": { "required": ["nodes"] },
+        "allOf": [{ "description": "a csv or xlsx mapping has no 'document'", "not": { "required": ["document"] } }],
         "properties": {
           "source": {
             "properties": {
@@ -188,6 +191,7 @@
       "then": {
         "required": ["rows"],
         "not": { "required": ["nodes"] },
+        "allOf": [{ "description": "a csv or xlsx mapping has no 'document'", "not": { "required": ["document"] } }],
         "properties": {
           "source": {
             "required": ["sheet"],
@@ -201,11 +205,227 @@
           }
         }
       }
+    },
+    {
+      "if": { "properties": { "source": { "properties": { "format": { "enum": ["pdf", "docx", "html", "txt"] } } } } },
+      "then": {
+        "required": ["document"],
+        "allOf": [
+          { "description": "a pdf, docx, html or txt mapping has no 'nodes'", "not": { "required": ["nodes"] } },
+          { "description": "a pdf, docx, html or txt mapping has no 'rows'", "not": { "required": ["rows"] } }
+        ],
+        "properties": {
+          "source": { "properties": { "format": true, "release": true }, "additionalProperties": false }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "source": { "properties": { "format": { "enum": ["docx", "html", "txt"] } } } } },
+      "then": {
+        "properties": {
+          "document": {
+            "properties": { "pdf_backend": { "description": "'pdf_backend' applies to pdf mappings only", "not": {} } }
+          }
+        }
+      }
     }
   ],
   "$defs": {
     "text": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "\\S" },
     "field": { "description": "A JSON key or a column header, matched exactly.", "$ref": "#/$defs/text" },
+    "property_name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}(?![\\s\\S])" },
+    "re2_pattern": {
+      "description": "An RE2 regular expression (google-re2), at most 512 characters, matched against the whole folded string. Its length, syntax and capture groups are checked when the mapping loads.",
+      "type": "string",
+      "minLength": 1
+    },
+    "document": {
+      "description": "Document sources (PDF, DOCX, HTML, TXT): which headings, tables and lines become nodes, what is dropped, and how a node finds its parent.",
+      "type": "object",
+      "required": ["parent"],
+      "allOf": [
+        {
+          "description": "document needs at least one of 'headings', 'tables' and 'lines'",
+          "anyOf": [{ "required": ["headings"] }, { "required": ["tables"] }, { "required": ["lines"] }]
+        }
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pdf_backend": {
+          "description": "PDF only: the library that extracts text. Default docling_parse.",
+          "enum": ["docling_parse", "pypdfium2"]
+        },
+        "text_folds": {
+          "description": "Normalisations applied to every string read, before matching, in the order quotes, dashes, whitespace. Up to 3, each at most once. Default none.",
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": { "enum": ["whitespace", "quotes", "dashes"] }
+        },
+        "headings": {
+          "description": "Which headings become nodes.",
+          "type": "object",
+          "required": ["match"],
+          "additionalProperties": false,
+          "properties": {
+            "match": {
+              "description": "RE2 full match over the folded heading text. Capture groups: exactly the named groups 'id' and 'title'; any other group must be non-capturing (?:...).",
+              "$ref": "#/$defs/re2_pattern"
+            }
+          }
+        },
+        "tables": {
+          "description": "1 to 16 table shapes, tried in order; the first that selects a table reads it.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/table_shape" }
+        },
+        "lines": {
+          "description": "Numbered lines in running text (paragraphs and list items) that become nodes.",
+          "type": "object",
+          "required": ["match"],
+          "additionalProperties": false,
+          "properties": {
+            "match": {
+              "description": "RE2 full match over one folded line. Capture groups: the named group 'id' and optionally 'title' and 'text'; any other group must be non-capturing (?:...).",
+              "$ref": "#/$defs/re2_pattern"
+            }
+          }
+        },
+        "drop": {
+          "description": "Layout to remove before reading. 'drop' needs at least one of 'sections' and 'print_artifacts'.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "sections": {
+              "description": "1 to 16 RE2 full-match patterns over a heading's folded text, with no capturing group. A matching heading is removed with what follows it, up to the next heading that matches 'headings.match' or a 'sections' pattern, or up to the next heading of any kind when 'headings' is absent.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": { "$ref": "#/$defs/re2_pattern" }
+            },
+            "print_artifacts": {
+              "description": "1 to 16 RE2 full-match patterns over one folded line, with no capturing group. A matching line is removed.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": { "$ref": "#/$defs/re2_pattern" }
+            }
+          }
+        },
+        "parent": {
+          "description": "document.parent needs exactly one of 'id_prefix' and 'nearest_heading'",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "id_prefix": {
+              "description": "The parent's ID is the node's ID cut at the last separator (V1.2.3 -> V1.2).",
+              "type": "object",
+              "required": ["separator"],
+              "additionalProperties": false,
+              "properties": {
+                "separator": { "description": "Fixed text between ID levels.", "type": "string", "minLength": 1, "maxLength": 8 },
+                "otherwise": {
+                  "description": "Parent of an ID without the separator: top_level (default) or nearest_heading.",
+                  "enum": ["top_level", "nearest_heading"]
+                }
+              }
+            },
+            "nearest_heading": {
+              "description": "The parent is the nearest preceding heading node. Takes no settings; write {}.",
+              "type": "object",
+              "maxProperties": 0
+            }
+          }
+        }
+      }
+    },
+    "table_shape": {
+      "description": "One table layout: columns are positional; a column is selected by its header text.",
+      "type": "object",
+      "required": ["columns"],
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "description": "1 to 64 columns, left to right.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/table_column" },
+          "allOf": [
+            {
+              "description": "a table shape needs exactly one column with role 'id'",
+              "contains": { "required": ["role"], "properties": { "role": { "const": "id" } } },
+              "minContains": 1,
+              "maxContains": 1
+            },
+            {
+              "description": "a table shape needs at most one column with role 'title'",
+              "contains": { "required": ["role"], "properties": { "role": { "const": "title" } } },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "description": "a table shape needs at most one column with role 'text'",
+              "contains": { "required": ["role"], "properties": { "role": { "const": "text" } } },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "description": "a table shape needs a column with role 'title' or 'text'",
+              "anyOf": [
+                { "contains": { "required": ["role"], "properties": { "role": { "const": "title" } } } },
+                { "contains": { "required": ["role"], "properties": { "role": { "const": "text" } } } }
+              ]
+            },
+            {
+              "description": "a table shape needs at least one column with a guard ('header' or 'header_contains')",
+              "contains": { "anyOf": [{ "required": ["header"] }, { "required": ["header_contains"] }] }
+            }
+          ]
+        }
+      }
+    },
+    "table_column": {
+      "description": "One column. A column with neither 'role' nor 'property' is not read.",
+      "type": "object",
+      "additionalProperties": false,
+      "allOf": [
+        { "description": "a column has at most one of 'role' and 'property'", "not": { "required": ["role", "property"] } },
+        { "description": "a column has at most one of 'header' and 'header_contains'", "not": { "required": ["header", "header_contains"] } },
+        {
+          "description": "'pattern' and 'prepend' belong to the column with role 'id'",
+          "not": {
+            "anyOf": [{ "required": ["pattern"] }, { "required": ["prepend"] }],
+            "not": { "required": ["role"], "properties": { "role": { "const": "id" } } }
+          }
+        },
+        {
+          "if": { "required": ["role"], "properties": { "role": { "const": "id" } } },
+          "then": { "description": "the column with role 'id' needs 'pattern'", "required": ["pattern"] }
+        }
+      ],
+      "properties": {
+        "header": { "description": "Guard: the column's header text (header rows joined by one space, folded) equals this.", "$ref": "#/$defs/text" },
+        "header_contains": { "description": "Guard: the column's header text contains this substring.", "$ref": "#/$defs/text" },
+        "role": { "description": "What the cell is: the node's id, title or text.", "enum": ["id", "title", "text"] },
+        "property": { "description": "Output property name that receives the cell text.", "$ref": "#/$defs/property_name" },
+        "pattern": {
+          "description": "Role id only: RE2 full match over the folded cell; it has no capture groups. A cell that does not match is not a node.",
+          "$ref": "#/$defs/re2_pattern"
+        },
+        "prepend": {
+          "description": "Role id only: text put before the cell to form the ID (cell 1.2.3 with prepend V gives V1.2.3).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        }
+      }
+    },
     "properties": {
       "description": "Extra element properties: output name -> source field.",
       "type": "object",

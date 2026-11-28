@@ -1,0 +1,18 @@
+# Test mapping (not shipped): tests/fixtures/documents/numbered-lines.docx (generate_fixtures.py). Headings
+# "1 Access Control" are groups; numbered paragraphs "1.1 ..." are requirements under them by ID prefix.
+mapping_version: 1
+id: numbered-lines-docx
+title: Numbered lines (test mapping)
+version: "1"
+group_levels: 1
+source:
+  format: docx
+  release: https://github.com/complytime-labs/crosscodex-ingestion/blob/main/tests/fixtures/generate_fixtures.py
+document:
+  text_folds: [whitespace]
+  headings:
+    match: '(?P<id>\d+) (?P<title>.+)'
+  lines:
+    match: '(?P<id>\d+\.\d+) (?P<text>.+)'
+  parent:
+    id_prefix: {separator: "."}

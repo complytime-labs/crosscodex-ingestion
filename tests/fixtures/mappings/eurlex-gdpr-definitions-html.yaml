@@ -1,0 +1,17 @@
+# Test mapping (not shipped): the definitions of GDPR Article 4 in the EUR-Lex HTML excerpt
+# (tests/fixtures/documents/eurlex-gdpr-32016R0679.html). Each definition is a numbered paragraph
+# "(1) 'personal data' means ...": the number is the ID and the quoted term the title. Its lettered points
+# ("(a) ...") are paragraphs that do not match, so they continue its text.
+mapping_version: 1
+id: eurlex-gdpr-definitions-html
+title: GDPR Article 4 definitions (test mapping)
+version: "2016/679"
+source:
+  format: html
+  release: https://eur-lex.europa.eu/eli/reg/2016/679/oj
+document:
+  text_folds: [whitespace, quotes]
+  lines:
+    match: "\\((?P<id>\\d+)\\) '(?P<title>[^']+)' (?P<text>.+)"
+  parent:
+    nearest_heading: {}
