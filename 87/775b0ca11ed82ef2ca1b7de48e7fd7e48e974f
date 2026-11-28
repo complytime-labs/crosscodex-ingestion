@@ -1,61 +1,90 @@
 .gitattributes
   s_0dd0007aa2de69::t_8977d165db9ac7 2-6
+  s_2115f25b8b8cc3::t_a2e6bb8cd44bc1 2-6
 tests/fixtures/documents/NOTICE
   s_0dd0007aa2de69::t_d4c593bbf528da 73-92
+  s_2115f25b8b8cc3::t_5989f04be07ccc 73-92
 tests/fixtures/documents/nist-sp800-53b-mapping-excerpt.pdf
   s_0dd0007aa2de69::t_9f99a4fed08d4c 1-3
+  s_2115f25b8b8cc3::t_c2439e6b042ce4 1-3
 tests/fixtures/documents/nist-sp800-53b.pdf
   s_0dd0007aa2de69::t_b7a85c9380e29e 1-3
+  s_2115f25b8b8cc3::t_4d964774a58848 1-3
 tests/fixtures/documents/numbered-lines.docx
   s_0dd0007aa2de69::t_b7ae887228c8d1 1-3
+  s_2115f25b8b8cc3::t_503843fd316009 1-3
 tests/fixtures/documents/owasp-asvs-5.0.0-mapping-excerpt.pdf
   s_0dd0007aa2de69::t_56e9f9e775f9cb 1-3
+  s_2115f25b8b8cc3::t_13939c9dc32f3e 1-3
 tests/fixtures/generate_fixtures.py
   s_0dd0007aa2de69::t_f47b1c30c085d9 67-84,88
+  s_2115f25b8b8cc3::t_01d27453ca0c6b 67-84,88
 tests/fixtures/layout/PROVENANCE.md
   s_0dd0007aa2de69::t_ac731b2bcbe277 4-6,13-15,20,23-26,40-42,54,60-85,132-135
+  s_2115f25b8b8cc3::t_7b94d9c061e05e 4-6,13-15,20,23-26,40-42,54,60-85,132-135
 tests/fixtures/layout/capture/capture_docling.py
   s_0dd0007aa2de69::t_6a1fe956d942a6 1,3,5-11,14,22-25,29-33,36-39,42,44-45,48-51
+  s_2115f25b8b8cc3::t_33943eda8d8545 1,3,5-11,14,22-25,29-33,36-39,42,44-45,48-51
 tests/fixtures/layout/capture/make_oracle.py
   s_0dd0007aa2de69::t_a40b9e79e5aff2 1,3-6,8-27,30,33,35,37-42,51-109,112-113
+  s_2115f25b8b8cc3::t_745729aa150de1 1,3-6,8-27,30,33,35,37-42,51-109,112-113
 tests/fixtures/layout/mapping_expectations.py
   s_0dd0007aa2de69::t_79bf12fd548483 1-491
+  s_2115f25b8b8cc3::t_eb6dd9c539552d 1-491
 tests/fixtures/layout/nist-sp800-53b-mapping-excerpt/capture.json
   s_0dd0007aa2de69::t_e2ea307f3ce5e0 1-3
+  s_2115f25b8b8cc3::t_a02b857fe9350c 1-3
 tests/fixtures/layout/nist-sp800-53b-mapping-excerpt/docling.json
   s_0dd0007aa2de69::t_451291e465e5b5 1-10568
+  s_2115f25b8b8cc3::t_eb8067f06148c2 1-10568
 tests/fixtures/layout/nist-sp800-53b-mapping-excerpt/export.md
   s_0dd0007aa2de69::t_f9a34a5e02ae6c 1-81
+  s_2115f25b8b8cc3::t_5e9201706ca16a 1-81
 tests/fixtures/layout/nist-sp800-53b-mapping-excerpt/oracle.json
   s_0dd0007aa2de69::t_4cff492b8d2ee2 1-380
+  s_2115f25b8b8cc3::t_e832bc81309541 1-380
 tests/fixtures/layout/owasp-asvs-5.0.0-excerpt-pypdfium2/capture.json
   s_0dd0007aa2de69::t_3f9b4f0ca8edf7 1-3
+  s_2115f25b8b8cc3::t_d3df8f4db93066 1-3
 tests/fixtures/layout/owasp-asvs-5.0.0-excerpt-pypdfium2/docling.json
   s_0dd0007aa2de69::t_4db0f8fd4c9d01 1-15042
+  s_2115f25b8b8cc3::t_90409e26c7688b 1-15042
 tests/fixtures/layout/owasp-asvs-5.0.0-excerpt-pypdfium2/export.md
   s_0dd0007aa2de69::t_fc032610285d4f 1-188
+  s_2115f25b8b8cc3::t_099e0522188ccb 1-188
 tests/fixtures/layout/owasp-asvs-5.0.0-mapping-excerpt/capture.json
   s_0dd0007aa2de69::t_2b2ef76d882e66 1-3
+  s_2115f25b8b8cc3::t_41c835795dd374 1-3
 tests/fixtures/layout/owasp-asvs-5.0.0-mapping-excerpt/docling.json
   s_0dd0007aa2de69::t_4c611ae24a74f6 1-6716
+  s_2115f25b8b8cc3::t_4a64307f71242b 1-6716
 tests/fixtures/layout/owasp-asvs-5.0.0-mapping-excerpt/export.md
   s_0dd0007aa2de69::t_dbbe20a7efe7e5 1-104
+  s_2115f25b8b8cc3::t_07cac3b3859614 1-104
 tests/fixtures/layout/owasp-asvs-5.0.0-mapping-excerpt/oracle.json
   s_0dd0007aa2de69::t_2255b4ff722944 1-189
+  s_2115f25b8b8cc3::t_d7cfef444586de 1-189
 tests/fixtures/lfs.py
   s_0dd0007aa2de69::t_63c7a147bc9f07 1-19
+  s_2115f25b8b8cc3::t_176e489cb837b5 1-19
 tests/fixtures/mappings/eurlex-gdpr-definitions-html.yaml
   s_0dd0007aa2de69::t_bb9ab76683f3de 1-17
+  s_2115f25b8b8cc3::t_e6c7ad8f3258bf 1-17
 tests/fixtures/mappings/eurlex-nis2-article-2-html.yaml
   s_0dd0007aa2de69::t_d0c436c556c88f 1-23
+  s_2115f25b8b8cc3::t_2ff67767871f1b 1-23
 tests/fixtures/mappings/numbered-lines-docx.yaml
   s_0dd0007aa2de69::t_308a627348ca7a 1-18
+  s_2115f25b8b8cc3::t_abef75cbb93a1a 1-18
 tests/fixtures/mappings/sample-sections-txt.yaml
   s_0dd0007aa2de69::t_0d1dba6b320df6 1-15
+  s_2115f25b8b8cc3::t_9313373c40c528 1-15
 tests/fixtures/structured/NOTICE
   s_0dd0007aa2de69::t_857ed453693474 43-49
+  s_2115f25b8b8cc3::t_b2001af4f9e2a9 43-49
 tests/fixtures/structured/sp800-53b-control-baselines.xlsx
   s_0dd0007aa2de69::t_2cb1f89c8c7171 1-3
+  s_2115f25b8b8cc3::t_b2fb182873caf3 1-3
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -67,6 +96,14 @@ tests/fixtures/structured/sp800-53b-control-baselines.xlsx
       "agent_id": {
         "tool": "claude",
         "id": "2b17a11c-5d59-4e3b-b9b1-dc263b8dc83d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    },
+    "s_2115f25b8b8cc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e35e720-04fe-4c22-9422-6470efa48c1b",
         "model": "claude-opus-5-5"
       },
       "human_author": "LLM (riotbox) <llm@riotbox>"
