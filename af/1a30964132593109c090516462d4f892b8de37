@@ -1,0 +1,21 @@
+src/crosscodex_ingestion/schemas/structured-output-v1.json
+  s_b5fc7429c0f84b::t_0132541986557f 12,23,54,72-118,133-140,236-250,273-277,373
+tests/unit/test_output_schema.py
+  s_b5fc7429c0f84b::t_d73d5bfe8c79bb 4,14,27,29,648-836
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "af1a30964132593109c090516462d4f892b8de37",
+  "prompts": {},
+  "sessions": {
+    "s_b5fc7429c0f84b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80046786-aaf4-46da-b340-40020f7fc9af",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
