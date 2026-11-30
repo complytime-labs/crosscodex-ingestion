@@ -1,0 +1,25 @@
+src/crosscodex_ingestion/converter.py
+  s_b5fc7429c0f84b::t_083af1e7257d3c 348
+src/crosscodex_ingestion/document_mapping.py
+  s_b5fc7429c0f84b::t_2af552ab9b5afe 147,411-413,479-482
+tests/unit/test_converter.py
+  s_b5fc7429c0f84b::t_3c1f3a04a9f914 1709-1720
+tests/unit/test_document_mapping.py
+  s_b5fc7429c0f84b::t_a6a619511fe145 114-117,269,274-292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2ed6484e449cf11c39664f5c9911f4c5884eec44",
+  "prompts": {},
+  "sessions": {
+    "s_b5fc7429c0f84b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80046786-aaf4-46da-b340-40020f7fc9af",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
