@@ -1,0 +1,21 @@
+README.md
+  s_b5fc7429c0f84b::t_d65107bf24746a 105,161-163,208-221
+tests/fixtures/layout/PROVENANCE.md
+  s_b5fc7429c0f84b::t_8905e3b28c9e45 42,77-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "799abefc2990e16c7412cc255007108748f32de8",
+  "prompts": {},
+  "sessions": {
+    "s_b5fc7429c0f84b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80046786-aaf4-46da-b340-40020f7fc9af",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
