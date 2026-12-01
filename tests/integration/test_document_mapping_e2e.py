@@ -130,14 +130,13 @@ async def test_nist53b_excerpt_pdf_through_its_mapping_equals_the_oracle(grpc_se
     mapping = REGISTRY.get(mapping_id)
     assert mapping is not None
     oracle = _oracle("nist-sp800-53b-mapping-excerpt")
-    # The excerpt holds two families (PL and PM) and the page-51 5-column part, which is dropped whole.
+    # The excerpt holds two families (PL and PM); document.tables[1] reads the page-51 5-column part.
     assert nist53b_failures(output_nodes(output["elements"]), oracle, mapping, families=2) == []
     dropped = output["metadata"]["dropped"]
     assert all(entry["cause"] in {cause.value for cause in Cause} for entry in dropped)
-    tables = [entry for entry in dropped if entry["type"] == "table"]
-    assert [entry["page"] for entry in tables] == [2]
-    # One row for each of the 31 lost IDs (the unit `_nist53b()` fixture pins the same count).
-    assert [(entry["cause"], entry["body_row_count"]) for entry in tables] == [("unreadable", 31)]
+    assert [entry for entry in dropped if entry["type"] == "table"] == []
+    # The only `row` entry is the leaked header row of page 1, which keeps the warning set.
+    assert [entry["page"] for entry in dropped if entry["type"] == "row"] == [1]
     assert "mapping_rows_dropped" in output["metadata"]["structure"]["warnings"]
 
 

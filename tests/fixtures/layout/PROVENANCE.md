@@ -39,7 +39,7 @@ source URLs are in `tests/fixtures/documents/NOTICE`.
 | `nist-sp800-171r3-excerpt` | the existing `nist-sp800-171r3-excerpt.pdf` (SP 800-171r3 pages 13-17) | `61f5d194715293bb7debdc5d8efc8285ca9f9593a3e0abbba2799a231bbbb07b` | a document with no split tables and no unlabelled running text |
 | `owasp-asvs-5.0.0-mapping-excerpt` (pypdfium2) | ASVS 5.0.0 pages 33-38 (source `f3e9a2f1…d30c6`) | `cdbdb77307a54b291ddda67c98ecd6e2bc3d8ea6942e542131de413f6c077ff6` | all of chapter V3 (8 groups, 31 requirements), read through `owasp-asvs-5.0.0-pdf`. A chapter whose first page holds no row of the previous chapter and whose last page holds no heading of the next: on the full PDF only V1, V3, V4, V6 and V11 start cleanly, and V11 ends on a page with V12's headings |
 | `owasp-asvs-5.0.0-excerpt-pypdfium2` (pypdfium2) | the `owasp-asvs-5.0.0-excerpt` PDF above | `c72db430…2eaa47` | the same pages through `owasp-asvs-5.0.0-pdf`, a negative case: they start inside V10 and V10.3, so the mapping fails closed with 34 problems |
-| `nist-sp800-53b-mapping-excerpt` (docling_parse) | SP 800-53B pages 50-52 (source `8a9dae90…e02fa`) | `c161fa1b748650dc85bfe028e8788c765a375f6cb2acda42309964a52c406cf0` | read through `nist-sp800-53b-pdf`: PL on 50, a `header_rows=1` part (its second header row is a `row` dropped entry); PM's 5-column part on 51 (one `table` dropped entry); its 6-column continuation on 52, a split layout repair does not rejoin (the widths differ); the PL/PM family boundary |
+| `nist-sp800-53b-mapping-excerpt` (docling_parse) | SP 800-53B pages 50-52 (source `8a9dae90…e02fa`) | `c161fa1b748650dc85bfe028e8788c765a375f6cb2acda42309964a52c406cf0` | read through `nist-sp800-53b-pdf`: PL on 50, a `header_rows=1` part (its second header row is a `row` dropped entry); PM's 5-column part on 51 (read by the second table shape, so no `table` dropped entry); its 6-column continuation on 52, a split layout repair does not rejoin (the widths differ); the PL/PM family boundary |
 
 Excerpts were trimmed with `qpdf --empty --pages <source> <pages> -- <excerpt>` (qpdf 11.8.0).
 
@@ -74,8 +74,9 @@ NIST's `sp800-53b-control-baselines.xlsx`, committed unchanged as
 <https://csrc.nist.gov/files/pubs/sp/800/53/b/upd1/final/docs/sp800-53b-control-baselines.xlsx>, SHA-256
 `0b6c2bfe0ffc9f3a7af9a5bad9375cf1b7ac5fb19402109a5bb41e3bba950335`). The full SP 800-53B PDF is committed as
 `tests/fixtures/documents/nist-sp800-53b.pdf` (Git LFS, SHA-256 `8a9dae90…e02fa`) for the acceptance run.
-The 31 IDs of the 5-column part on page 51 are in `mapping_expectations.NIST53B_LOST_IDS`; the spec subtracts
-them.
+The three IDs the mapping cannot read on the full PDF (IA-2(6), SC-45(1), SC-45(2)) are in
+`mapping_expectations.NIST53B_LOST_IDS`; the spec subtracts them. The 31 IDs of the 5-column part on page 51 are
+read, with their `low`, `moderate` and `high` unread (`NIST53B_BASELINE_EXCEPTIONS`).
 
 ```sh
 uv run python tests/fixtures/layout/capture/make_oracle.py sp800-53b \

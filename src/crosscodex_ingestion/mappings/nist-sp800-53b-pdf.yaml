@@ -2,7 +2,21 @@
 # section ("3.1 ACCESS CONTROL FAMILY") holds a baseline table: control number, control or enhancement name,
 # the privacy baseline, then the low, moderate and high security baselines. A control enhancement's ID is its
 # control's ID plus "(n)" (AC-2(1) -> AC-2); a base control sits under its family heading.
-# The header text of the baseline columns varies between table parts, so only the first two columns are guarded.
+# The header text of the baseline columns varies between table parts, so the first shape guards only its first two
+# columns.
+#
+# The second shape reads the PM family table (PDF page 51). Docling merges that table's MOD and HIGH header cells,
+# so it reads the table 5 columns wide. Its LOW, MOD and HIGH body is one block cell ("N/A - Deployed
+# organization-wide") whose words Docling scatters across rows. The shape guards those two columns (LOW, and the
+# merged "MOD HIGH") but does not read them, so PM-1 to PM-27 and their enhancements have no low, moderate or high
+# property, as PM-28 to PM-32 have none. Reading them would put fragments of that block into the baselines.
+# Like every shape, it is a selector that must match a table. If a Docling or model upgrade reads that table at 6
+# columns, the conversion fails with `table_rule_unmatched` for document.tables[1], and that is deliberate: a
+# 6-column reading puts wrong values in the baseline columns. Then check what the first shape reads from the PM
+# block cell before you delete the second shape.
+#
+# Three IDs stay unread at the pinned Docling and are reported as `unreadable` rows in `metadata.dropped`: IA-2(6)
+# (Docling places its ID outside the ID column), SC-45(1) and SC-45(2) (Docling merges their two rows into one).
 mapping_version: 1
 id: nist-sp800-53b-pdf
 title: NIST SP 800-53B Control Baselines for Information Systems and Organizations
@@ -24,5 +38,11 @@ document:
         - {property: low}
         - {property: moderate}
         - {property: high}
+    - columns:
+        - {header_contains: "CONTROL NUMBER", role: id, pattern: '[A-Z]{2}-\d+(?:\(\d+\))?'}
+        - {header_contains: "CONTROL NAME", role: title}
+        - {header_contains: "PRIVACY", property: privacy_baseline}
+        - {header_contains: "LOW"}
+        - {header_contains: "MOD HIGH"}
   parent:
     id_prefix: {separator: "(", otherwise: nearest_heading}

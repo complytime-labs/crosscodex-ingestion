@@ -276,47 +276,11 @@ ASVS_TEXT_EXCEPTIONS: dict[str, str] = {
 }
 
 # Input: /tmp/p3probe/out/nist53b_default.elements.json (SP 800-53B PDF converted with the default backend).
-# xlsx IDs the mapping cannot read: the 31 IDs of the 5-column part on page 51 (Moderate and High merged; the
-# table is dropped whole), IA-2(6) (its ID sits in the baseline cells), and SC-45(1) and SC-45(2) (one merged
-# row). The other 1155 IDs are found, with no extras.
-NIST53B_LOST_IDS: frozenset[str] = frozenset(
-    {
-        "IA-2(6)",
-        "PM-1",
-        "PM-2",
-        "PM-3",
-        "PM-4",
-        "PM-5",
-        "PM-5(1)",
-        "PM-6",
-        "PM-7",
-        "PM-7(1)",
-        "PM-8",
-        "PM-9",
-        "PM-10",
-        "PM-11",
-        "PM-12",
-        "PM-13",
-        "PM-14",
-        "PM-15",
-        "PM-16",
-        "PM-16(1)",
-        "PM-17",
-        "PM-18",
-        "PM-19",
-        "PM-20",
-        "PM-20(1)",
-        "PM-21",
-        "PM-22",
-        "PM-23",
-        "PM-24",
-        "PM-25",
-        "PM-26",
-        "PM-27",
-        "SC-45(1)",
-        "SC-45(2)",
-    }
-)
+# xlsx IDs the mapping cannot read, at the pinned Docling: IA-2(6) (Docling places its ID in the baseline cells,
+# outside the ID column), and SC-45(1) and SC-45(2) (Docling merges their two rows into one). The other 1186 IDs
+# are found, with no extras. The page-51 PM table, which Docling reads at 5 columns, is read by the second table
+# shape of the mapping.
+NIST53B_LOST_IDS: frozenset[str] = frozenset({"IA-2(6)", "SC-45(1)", "SC-45(2)"})
 
 # Input: /tmp/p3probe/out/nist53b_default.elements.json (SP 800-53B PDF converted with the default backend).
 # Body rows reading `CONTROL NUMBER` in the ID column: the second header row of the four header_rows=1 parts
@@ -349,7 +313,8 @@ NIST53B_TITLE_EXCEPTIONS: dict[str, str] = {
 # Baseline properties (privacy_baseline, low, moderate, high) that differ from the xlsx; only the differing
 # properties are listed. A withdrawn control's oracle baseline is its xlsx withdrawal text in all four properties.
 # Withdrawn rows listed here have that text split over cells or without its final period; the others are
-# PM-28 to PM-32 and PT-* (notes spread over cells), AT-2(2) (`X`), and column shifts.
+# PM-1 to PM-27 (their shape leaves low, moderate and high unread: the publication prints one block cell across
+# them) and PM-28 to PM-32 and PT-* (notes spread over cells), AT-2(2) (`X`), and column shifts.
 NIST53B_BASELINE_EXCEPTIONS: dict[str, dict[str, str | None]] = {
     "AC-4(16)": {"privacy_baseline": "W: Incorporated", "low": None, "moderate": "into AC-4.", "high": None},
     "AC-4(18)": {"privacy_baseline": "W:", "low": "Incorporated", "moderate": "into AC-16.", "high": None},
@@ -413,6 +378,37 @@ NIST53B_BASELINE_EXCEPTIONS: dict[str, dict[str, str | None]] = {
         "moderate": "W: Incorporated into PE-13(2).",
         "high": "W: Incorporated into PE-13(2).",
     },
+    "PM-1": {"low": None, "moderate": None, "high": None},
+    "PM-2": {"low": None, "moderate": None, "high": None},
+    "PM-3": {"low": None, "moderate": None, "high": None},
+    "PM-4": {"low": None, "moderate": None, "high": None},
+    "PM-5": {"low": None, "moderate": None, "high": None},
+    "PM-5(1)": {"low": None, "moderate": None, "high": None},
+    "PM-6": {"low": None, "moderate": None, "high": None},
+    "PM-7": {"low": None, "moderate": None, "high": None},
+    "PM-7(1)": {"low": None, "moderate": None, "high": None},
+    "PM-8": {"low": None, "moderate": None, "high": None},
+    "PM-9": {"low": None, "moderate": None, "high": None},
+    "PM-10": {"low": None, "moderate": None, "high": None},
+    "PM-11": {"low": None, "moderate": None, "high": None},
+    "PM-12": {"low": None, "moderate": None, "high": None},
+    "PM-13": {"low": None, "moderate": None, "high": None},
+    "PM-14": {"low": None, "moderate": None, "high": None},
+    "PM-15": {"low": None, "moderate": None, "high": None},
+    "PM-16": {"low": None, "moderate": None, "high": None},
+    "PM-16(1)": {"low": None, "moderate": None, "high": None},
+    "PM-17": {"low": None, "moderate": None, "high": None},
+    "PM-18": {"low": None, "moderate": None, "high": None},
+    "PM-19": {"low": None, "moderate": None, "high": None},
+    "PM-20": {"low": None, "moderate": None, "high": None},
+    "PM-20(1)": {"low": None, "moderate": None, "high": None},
+    "PM-21": {"low": None, "moderate": None, "high": None},
+    "PM-22": {"low": None, "moderate": None, "high": None},
+    "PM-23": {"low": None, "moderate": None, "high": None},
+    "PM-24": {"low": None, "moderate": None, "high": None},
+    "PM-25": {"low": None, "moderate": None, "high": None},
+    "PM-26": {"low": None, "moderate": None, "high": None},
+    "PM-27": {"low": None, "moderate": None, "high": None},
     "PM-28": {"low": None, "moderate": None, "high": None},
     "PM-29": {"low": None, "moderate": None, "high": None},
     "PM-30": {"low": None, "moderate": None, "high": None},

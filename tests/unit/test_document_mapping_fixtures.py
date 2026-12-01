@@ -8,6 +8,7 @@ rules: both sides get the mapping's folds, the oracle side also loses Markdown b
 exception is the PDF side's exact text after the mapping's folds.
 """
 
+import copy
 import functools
 import hashlib
 import json
@@ -191,17 +192,16 @@ def _nist53b() -> MappingResult:
     return _apply(_layout(NIST53B_MAPPING_EXCERPT), _mapping(NIST53B_PDF))
 
 
-def test_nist53b_excerpt_ids_equal_the_oracle_minus_its_lost_ids() -> None:
+def test_nist53b_excerpt_ids_equal_the_oracle() -> None:
     oracle = _oracle(NIST53B_MAPPING_EXCERPT)
     nodes = _nodes(_nist53b().roots)
-    lost = set(oracle) & NIST53B_LOST_IDS
-    # Every lost ID of the excerpt is in the page-51 part: PM-1 to PM-27 with their enhancements.
-    assert len(lost) == 31
-    assert all(i.startswith("PM-") for i in lost)
-    assert set(nodes) == (set(oracle) - lost) | set(NIST53B_FAMILIES)
+    # The excerpt holds none of the IDs the pinned Docling makes the mapping lose (IA-2(6), SC-45(1), SC-45(2)).
+    assert not set(oracle) & NIST53B_LOST_IDS
+    assert set(nodes) == set(oracle) | set(NIST53B_FAMILIES)
 
 
-def test_nist53b_excerpt_drops_the_five_column_part_and_the_leaked_header_row() -> None:
+def test_nist53b_excerpt_drops_only_the_leaked_header_row() -> None:
+    # The page-51 5-column part is read by document.tables[1], so no `table` entry remains.
     assert _nist53b().dropped == [
         {
             "type": "row",
@@ -209,17 +209,66 @@ def test_nist53b_excerpt_drops_the_five_column_part_and_the_leaked_header_row() 
             "reason": "row 1 of table 1 does not match the ID pattern of document.tables[0]; not read",
             "cause": "unreadable",
         },
-        {
-            "type": "table",
-            "page": 2,
-            "reason": (
-                "table matches the headers of document.tables[0] but has 5 columns, not 6; its rows were not read"
-            ),
-            "cause": "unreadable",
-            "body_row_count": 31,  # one row for each lost ID
-        },
     ]
     assert _nist53b().rows_dropped
+
+
+def test_nist53b_mapping_without_its_five_column_shape_still_drops_the_part_whole() -> None:
+    # The behaviour before the second shape: document.tables[0] skips the 5-column PM table and drops it.
+    # It shows what document.tables[1] buys.
+    document = copy.deepcopy(_mapping(NIST53B_PDF).document)
+    document["document"]["tables"] = document["document"]["tables"][:1]
+    six_only = Mapping.from_document(document, "0" * 64, "test")
+
+    result = _apply(_layout(NIST53B_MAPPING_EXCERPT), six_only)
+
+    tables = [e for e in result.dropped if e["type"] == "table"]
+    assert [(e["page"], e["cause"], e["body_row_count"]) for e in tables] == [(2, "unreadable", 31)]
+    assert {i for i in _nodes(result.roots) if i.startswith("PM-")} == {
+        "PM-28",
+        "PM-29",
+        "PM-30",
+        "PM-30(1)",
+        "PM-31",
+        "PM-32",
+    }  # the 6-column continuation on page 52 only
+
+
+def test_nist53b_mapping_fails_closed_when_no_table_is_read_at_five_columns() -> None:
+    # document.tables[1] is a selector like any other: a converter that reads the PM table at 6 columns, or an
+    # excerpt without it, fails the conversion instead of reading the table through document.tables[0].
+    layout = copy.deepcopy(_layout(NIST53B_MAPPING_EXCERPT))
+    tables = [e for e in layout if e["type"] == "table"]
+    five = [e for e in tables if len(e["cells"][0]) == 5]
+    assert len(five) == 1
+    layout.remove(five[0])
+
+    with pytest.raises(DocumentMappingError) as excinfo:
+        _apply(layout, _mapping(NIST53B_PDF))
+
+    assert excinfo.value.problems == [
+        Problem("table_rule_unmatched", selector="document.tables[1]", total=len(tables) - 1)
+    ]
+
+
+def test_nist53b_mapping_fails_closed_when_the_converter_reads_the_pm_table_at_six_columns() -> None:
+    # A converter upgrade that reads the PM table correctly gives it separate MOD and HIGH columns. The first
+    # shape then claims it and document.tables[1] matches nothing, so the conversion fails instead of reading
+    # the block cell's words into the baselines.
+    layout = copy.deepcopy(_layout(NIST53B_MAPPING_EXCERPT))
+    tables = [e for e in layout if e["type"] == "table"]
+    (five,) = [e for e in tables if len(e["cells"][0]) == 5]
+    first, second, *body = five["cells"]
+    five["cells"] = [
+        [*first, first[-1]],
+        [*second[:-1], *second[-1].split(" ")],
+        *[[*row, ""] for row in body],
+    ]
+
+    with pytest.raises(DocumentMappingError) as excinfo:
+        _apply(layout, _mapping(NIST53B_PDF))
+
+    assert excinfo.value.problems == [Problem("table_rule_unmatched", selector="document.tables[1]", total=len(tables))]
 
 
 def test_nist53b_excerpt_parents() -> None:
