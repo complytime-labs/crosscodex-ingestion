@@ -123,7 +123,7 @@ IDs in its messages. Semantics are in the mapping schema's descriptions and the 
 - **Backend per mapping.** `document.pdf_backend` picks the PDF converter: `docling_parse` (Docling's
   default) or `pypdfium2`. The default stays global because a switch regresses other PDFs. Measured on every
   committed PDF fixture plus the full CPG and SP 800-53B: SP 800-53B rows with unreadable baselines go from 31
-  to 194 (columns merge), the 53B excerpt's rejoins from 2 to 0, the 800-53r5 excerpt loses a real heading under
+  to 194 (columns merge; measured before the mapping read the PM table, #38), the 53B excerpt's rejoins from 2 to 0, the 800-53r5 excerpt loses a real heading under
   the fallback, and CPG gains spurious controls. The other side: `docling_parse` loses inter-word spaces in
   the ASVS PDF (213 of 345 texts equal the JSON release after whitespace collapse; `pypdfium2` gives 299
   after quote and dash folds) and lets 5 rows' text drift into the next row. So ASVS declares `pypdfium2`

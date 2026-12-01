@@ -102,7 +102,7 @@ Packaged document mappings:
 | ID                    | Reads                                                        |
 |-----------------------|--------------------------------------------------------------|
 | `owasp-asvs-5.0.0-pdf` | The OWASP ASVS 5.0.0 release PDF (chapters, sections, requirements with `level`) |
-| `nist-sp800-53b-pdf`  | The NIST SP 800-53B publication PDF (families, controls and enhancements with the baselines `privacy_baseline`, `low`, `moderate`, `high`) |
+| `nist-sp800-53b-pdf`  | The NIST SP 800-53B publication PDF (families, controls and enhancements with the baselines `privacy_baseline`, `low`, `moderate`, `high`). PM controls have no `low`, `moderate` or `high`: the publication prints one "N/A - Deployed organization-wide" block across those columns for the PM family. For PM-1 to PM-27 the mapping does not read those columns; for PM-28 to PM-32 it does, but the converter returns the block cell empty. Three IDs are not read at the pinned Docling and are listed as `unreadable` rows in `metadata.dropped`: IA-2(6), SC-45(1) and SC-45(2). |
 
 Your own mappings go in `MAPPINGS_PATH`, with structured ones (see
 [Registering a mapping](docs/usage/structured-sources.md#registering-a-mapping)). The service refuses to start
@@ -158,6 +158,9 @@ Rules:
   guard.
 - Every selector you declare (`headings`, each table shape, `lines`) must match something, or the conversion
   fails with `ERROR_CODE_INVALID_ARGUMENT`. It never falls back to the guesser. `drop` rules may match nothing.
+  A shape added for one table that the converter reads at an unexpected width is a selector too: it must still
+  match. If a converter upgrade reads that table correctly, the conversion fails until you remove the shape, so you
+  check what the remaining shapes read from it.
 - A table row whose ID cell is empty or does not match the pattern, or that has no title or text, is not read.
   It is listed in `metadata.dropped` and adds the `mapping_rows_dropped` warning. A table whose headers match a
   shape but whose width differs is not read either and is listed, with the number of rows it held
@@ -201,6 +204,20 @@ Errors from a mapping never quote document text: they give mapping paths and num
 - **Reporting a vulnerability:** [SECURITY.md](SECURITY.md)
 
 ## Upgrading
+
+### Mapping `nist-sp800-53b-pdf` reads the PM table (no schema change)
+
+- **The mapping's SHA-256 changes.** It gains a second table shape for the PM family table, which Docling reads
+  5 columns wide. Consumers that pin or compare the attested hash must update it. `schema_version` and
+  `mapping_version` do not change.
+- **The output gains 31 nodes: PM-1 to PM-27 with their enhancements.** They have no `low`, `moderate` or `high`
+  property (PM-28 to PM-32 already had none).
+- **The page-51 `table` dropped entry is gone.** `mapping_rows_dropped` stays set, because of the leaked header
+  rows. Three IDs remain unread and are reported as `unreadable` rows: IA-2(6), SC-45(1) and SC-45(2). Consumers
+  that pin expectations for this publication (node counts, dropped entries) must update them.
+- **A document with no 5-column PM table now fails.** The second shape is a selector like any other: an excerpt
+  without page 51, or a converter that reads that table at 6 columns, fails with `table_rule_unmatched` for
+  `document.tables[1]`; the client sees `document.tables[1] selected none of the N tables in this pdf document.`
 
 ### Schema 1.7: a cause on every dropped entry
 
