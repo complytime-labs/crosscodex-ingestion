@@ -237,10 +237,12 @@ async def test_nist_sp800_53b_pdf_meets_the_acceptance_criteria(grpc_server_and_
             failures.extend(_warning_failures(output))
             dropped = output["metadata"]["dropped"]
             tables = [entry["page"] for entry in dropped if entry["type"] == "table"]
-            if tables != [51]:
-                failures.append(f"dropped `table` entries: expected one, on page 51; got pages {tables}")
+            if tables:
+                failures.append(
+                    f"dropped `table` entries: expected none (document.tables[1] reads page 51); got pages {tables}"
+                )
             # A leaked second header row is the first body row of its table part; the other `row` entries are rows
-            # whose ID cell Docling scrambled (IA-2(6), SC-45(1) and SC-45(2), pinned as lost IDs).
+            # whose ID cell Docling misplaced or merged (IA-2(6), SC-45(1) and SC-45(2), pinned as lost IDs).
             leaked = [e for e in mapping_row_entries(dropped) if e["reason"].startswith("row 1 of table ")]
             if len(leaked) != NIST53B_LEAKED_HEADER_ROWS:
                 failures.append(f"expected {NIST53B_LEAKED_HEADER_ROWS} leaked header rows dropped, got {len(leaked)}")
