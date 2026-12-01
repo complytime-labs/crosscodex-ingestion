@@ -21,6 +21,8 @@ Counts:
 from typing import Any
 
 NO_HEADINGS_MIN_ELEMENTS = 50
+NO_HEADINGS_WARNING = "no_headings"
+TABLE_REJOINED_WARNING = "table_rejoined"
 FRAGMENT_MAX_CHARS = 4
 
 
@@ -50,9 +52,9 @@ def measure_structure(elements: list[dict[str, Any]]) -> dict[str, Any]:
 
     warnings: list[str] = []
     if len(elements) >= NO_HEADINGS_MIN_ELEMENTS and heading_count == 0:
-        warnings.append("no_headings")
+        warnings.append(NO_HEADINGS_WARNING)
     if table_rejoin_count > 0:
-        warnings.append("table_rejoined")
+        warnings.append(TABLE_REJOINED_WARNING)
 
     return {
         "heading_count": heading_count,

@@ -34,7 +34,7 @@ from crosscodex_ingestion.document_mapping import DocumentLimitError as MappingL
 from crosscodex_ingestion.document_mapping import DocumentMappingError, Location, Problem, apply_mapping
 from crosscodex_ingestion.html_profile import HtmlProfileRegistry
 from crosscodex_ingestion.mapping import Mapping, MappingRegistry, compile_patterns
-from crosscodex_ingestion.output_schema import SCHEMA_VERSION
+from crosscodex_ingestion.output_schema import SCHEMA_VERSION, OutputSchemaError, Violation
 from crosscodex_ingestion.structured import (
     ERROR_FILE_NAME,
     INPUT_ERROR_EXIT_CODE,
@@ -49,6 +49,8 @@ from crosscodex_ingestion.structured import (
 _MAX_ERROR_FILE_BYTES = 65_536
 # Longest message or problem accepted from it; generated ones quote at most a few 64-character excerpts.
 _MAX_ERROR_TEXT = 2048
+# The structure warning run_document_mapping adds when a row, a line, a table or a group was not read.
+MAPPING_ROWS_DROPPED_WARNING = "mapping_rows_dropped"
 
 
 class ConversionError(Exception):
@@ -345,7 +347,7 @@ def run_document_mapping(
     verified the hash). On success it completes the extractor's *metadata*: element_count,
     structure_method "mapping", the document source record, the mapping's dropped entries after the
     extractor's, and *layout_structure* (measured on the layout) with mapping_rows_dropped appended
-    when a table row was not read.
+    when a row, a line, a table or a group was not read.
 
     On a mapping problem or limit it writes *error_path* (codes, selectors and integers only) and
     exits DOCUMENT_MAPPING_EXIT_CODE. Any other exception, a pattern that no longer compiles
@@ -390,7 +392,7 @@ def run_document_mapping(
         "node_count": sum(1 for element in output if element["id"] is not None),
     }
     if result.rows_dropped:
-        layout_structure["warnings"].append("mapping_rows_dropped")
+        layout_structure["warnings"].append(MAPPING_ROWS_DROPPED_WARNING)
     metadata["structure"] = layout_structure
     return output
 
@@ -670,6 +672,11 @@ async def convert_document(
 def _stamp(result: _WorkerResult) -> dict[str, Any]:
     """The worker's output with the service's fields: processing_time_ms, and schema_version first."""
     output = cast("dict[str, Any]", result.output)
+    # The bounds a schema enforces are chosen by its version, so the worker, which is untrusted, must not name one.
+    if "schema_version" in output:
+        raise OutputSchemaError(
+            [Violation("schema_version", "the worker must not set schema_version; the service does")]
+        )
     # Only this process sees the whole worker run: interpreter start, imports, conversion.
     output["metadata"]["processing_time_ms"] = result.processing_time_ms
     # The version leads the document so a reader sees it before anything it must interpret.

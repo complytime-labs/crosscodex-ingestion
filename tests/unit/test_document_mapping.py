@@ -111,7 +111,10 @@ def _layout(*body: list[str]) -> list[dict[str, Any]]:
 
 def _apply(elements: list[dict[str, Any]], mapping: Mapping | None = None, limits: StructuredLimits = LIMITS):
     mapping = mapping or _mapping()
-    return apply_mapping(elements, mapping.document, mapping.patterns, limits)
+    result = apply_mapping(elements, mapping.document, mapping.patterns, limits)
+    # The warning is set exactly when an entry says rows or groups were lost; a clean read keeps it unset.
+    assert result.rows_dropped == any(entry["cause"] in {"unreadable", "emptied"} for entry in result.dropped)
+    return result
 
 
 def _problems(elements: list[dict[str, Any]], mapping: Mapping | None = None) -> DocumentMappingError:
@@ -181,6 +184,7 @@ class TestFold:
                 "type": "row",
                 "page": 2,
                 "reason": "row 2 of table 1 does not match the ID pattern of document.tables[0]; not read",
+                "cause": "unreadable",
             }
         ]
 
@@ -257,10 +261,77 @@ class TestTables:
                 "reason": (
                     "table matches the headers of document.tables[0] but has 4 columns, not 3; its rows were not read"
                 ),
+                "cause": "unreadable",
+                "body_row_count": 1,
             }
         ]
         assert "V1.1.3" not in _all(result.roots)
-        assert result.rows_dropped is False
+        assert result.rows_dropped is True
+
+    def test_a_header_only_table_that_mismatches_has_no_body_rows(self):
+        result = _apply([*_layout(), _table([[*ASVS_HEADER, "Extra"]], page=3)])
+        assert [(e["cause"], e["body_row_count"]) for e in result.dropped] == [("unreadable", 0)]
+        assert result.rows_dropped is True
+
+    def test_a_group_whose_only_table_mismatches_stays_a_problem(self):
+        # Dropping a whole table must not let prune remove its group: the conversion keeps failing.
+        elements = [
+            *_layout(["1.1.1", "Verify x.", "1"]),
+            _heading("V1.2 Validation", page=3),
+            _table([[*ASVS_HEADER, "Extra"], ["1.2.1", "z", "1", "e"]], page=4),
+        ]
+        error = _problems(elements, _mapping(group_levels=2))
+        assert error.problems == [Problem("group_without_children", location=Location(page=3, heading=3))]
+
+    def test_a_mismatched_only_candidate_table_stays_unmatched(self):
+        elements = [
+            _heading("V1 Encoding"),
+            _heading("V1.1 Architecture"),
+            _table([[*ASVS_HEADER, "Extra"], ["1.1.1", "z", "1", "e"]]),
+        ]
+        assert _problems(elements).problems == [Problem("table_rule_unmatched", selector="document.tables[0]", total=1)]
+
+    def test_a_mismatched_table_counts_the_rows_below_its_header_rows(self):
+        mapping = _mapping(
+            SP800_53B,
+            document={
+                "tables": [
+                    {
+                        "columns": [
+                            {"header": "CONTROL NUMBER", "role": "id", "pattern": r"[A-Z]{2}-\d+(?:\(\d+\))?"},
+                            {"header": "CONTROL NAME", "role": "title"},
+                        ]
+                    }
+                ]
+            },
+        )
+        read = _table([["CONTROL", "CONTROL"], ["NUMBER", "NAME"], ["AC-1", "a"], ["AC-1(1)", "b"]], header_rows=2)
+        wide = _table(
+            [["CONTROL", "CONTROL", "X"], ["NUMBER", "NAME", "Y"], ["AC-2", "b", "x"], ["AC-3", "c", "y"]],
+            header_rows=2,
+        )
+        result = _apply([_heading("3.19 SYSTEM AND INFORMATION INTEGRITY FAMILY"), read, wide], mapping)
+        assert [e["body_row_count"] for e in result.dropped] == [2]
+
+    def test_a_mismatched_rejoined_table_counts_the_merged_grid(self):
+        # Two pages' rows already merged into one grid by the extractor: the count is the merged body.
+        rows = [[*ASVS_HEADER, "Extra"], ["1.1.3", "z", "1", "e"], ["1.1.4", "w", "1", "e"], ["1.1.5", "v", "1", "e"]]
+        result = _apply([*_layout(), _table(rows, page=3, row_pages=[3, 3, 4, 4])])
+        assert [e["body_row_count"] for e in result.dropped] == [3]
+
+    def test_a_mismatched_table_before_any_heading_is_reported_the_same_way(self):
+        result = _apply([_table([[*ASVS_HEADER, "Extra"], ["1.1.3", "z", "1", "e"]], page=1), *_layout()])
+        assert result.dropped == [
+            {
+                "type": "table",
+                "page": 1,
+                "reason": (
+                    "table matches the headers of document.tables[0] but has 4 columns, not 3; its rows were not read"
+                ),
+                "cause": "unreadable",
+                "body_row_count": 1,
+            }
+        ]
 
     def test_a_later_entry_selects_a_table_an_earlier_one_width_mismatches(self):
         first = copy.deepcopy(ASVS["document"]["tables"][0])
@@ -282,6 +353,8 @@ class TestTables:
                 "reason": (
                     "table matches the headers of document.tables[0] but has 5 columns, not 3; its rows were not read"
                 ),
+                "cause": "unreadable",
+                "body_row_count": 1,
             }
         ]
 
@@ -307,16 +380,19 @@ class TestTables:
                 "type": "row",
                 "page": 2,
                 "reason": "row 2 of table 2 does not match the ID pattern of document.tables[0]; not read",
+                "cause": "unreadable",
             },
             {
                 "type": "row",
                 "page": 2,
                 "reason": "row 3 of table 2 does not match the ID pattern of document.tables[0]; not read",
+                "cause": "unreadable",
             },
             {
                 "type": "row",
                 "page": 2,
                 "reason": "row 4 of table 2 has no title or text under document.tables[0]; not read",
+                "cause": "unreadable",
             },
         ]
         assert result.rows_dropped is True
@@ -356,6 +432,7 @@ class TestTables:
                 "type": "row",
                 "page": 2,
                 "reason": "row 2 of table 1 does not match the ID pattern of document.tables[0]; not read",
+                "cause": "unreadable",
             }
         ]
         assert "V1.1.2" not in _all(result.roots)
@@ -458,8 +535,14 @@ class TestTreeChecks:
                 "type": "row",
                 "page": 4,
                 "reason": "row 1 of table 2 does not match the ID pattern of document.tables[0]; not read",
+                "cause": "unreadable",
             },
-            {"type": "heading", "page": 3, "reason": "group at heading 3 on page 3 has no readable rows; not emitted"},
+            {
+                "type": "heading",
+                "page": 3,
+                "reason": "group at heading 3 on page 3 has no readable rows; not emitted",
+                "cause": "emptied",
+            },
         ]
         assert result.rows_dropped
 
@@ -493,6 +576,7 @@ class TestTreeChecks:
         assert _tree(result.roots) == [("V2", [("2", [])])]
         assert [(entry["type"], entry["page"]) for entry in result.dropped] == [("paragraph", None), ("heading", None)]
         assert result.dropped[1]["reason"] == "group at heading 1 has no readable rows; not emitted"
+        assert [entry["cause"] for entry in result.dropped] == ["unreadable", "emptied"]
         assert result.rows_dropped
 
     def test_a_childless_group_without_drops_in_its_range_is_still_a_problem(self):
@@ -783,6 +867,7 @@ class TestLines:
                 "type": "paragraph",
                 "page": 4,
                 "reason": "line 3 on page 4 matches document.lines but has no title or text; not read",
+                "cause": "unreadable",
             }
         ]
         assert bare.rows_dropped is True
@@ -917,6 +1002,7 @@ class TestDropSections:
                 "reason": (
                     "section matched document.drop.sections[0]; 4 layout elements removed, its heading included"
                 ),
+                "cause": "declared_drop",
             }
         ]
         assert _tree(result.roots) == [("V1", [("V1.1", [("V1.1.1", [])])]), ("V2", [])]
@@ -1047,7 +1133,12 @@ class TestDropPrintArtifacts:
 
         assert _text(result.roots) == {"1": "First second line Page two"}
         assert result.dropped == [
-            {"type": "furniture", "page": 2, "reason": "line matched document.drop.print_artifacts[0]; removed"}
+            {
+                "type": "furniture",
+                "page": 2,
+                "reason": "line matched document.drop.print_artifacts[0]; removed",
+                "cause": "declared_drop",
+            }
         ]
 
     def test_the_first_matching_rule_is_named_and_each_line_gets_an_entry(self):

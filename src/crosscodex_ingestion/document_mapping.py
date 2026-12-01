@@ -30,8 +30,27 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from crosscodex_ingestion.dropped import Cause, dropped_entry
 from crosscodex_ingestion.fallback import go_fields, go_trim_space
 from crosscodex_ingestion.structured import MAX_DEPTH, MAX_LISTED_PROBLEMS, StructuredLimits, TreeNode
+
+# Reasons of the `dropped` entries this module records. Integers only, never document text. `_ON_PAGE` fills
+# the `{where}` of a template when the page is known.
+_ON_PAGE = " on page {page}"
+_SECTION_DROPPED_REASON = (
+    "section matched document.drop.sections[{rule}]; {elements} layout elements removed, its heading included"
+)
+_ARTIFACT_LINE_REASON = "line matched document.drop.print_artifacts[{rule}]; removed"
+_LINE_UNREADABLE_REASON = "line {line}{where} matches document.lines but has no title or text; not read"
+_TABLE_WIDTH_REASON = (
+    "table matches the headers of document.tables[{shape}] but has {width} columns, not {expected}; "
+    "its rows were not read"
+)
+_ROW_ID_MISMATCH_REASON = (
+    "row {row} of table {table} does not match the ID pattern of document.tables[{shape}]; not read"
+)
+_ROW_EMPTY_REASON = "row {row} of table {table} has no title or text under document.tables[{shape}]; not read"
+_GROUP_EMPTIED_REASON = "group at heading {heading}{where} has no readable rows; not emitted"
 
 _QUOTES = str.maketrans(
     dict.fromkeys(map(chr, (0x2018, 0x2019, 0x201A, 0x201B, 0x2032)), "'")
@@ -125,7 +144,7 @@ class DocumentLimitError(Exception):
 
 @dataclass
 class MappingResult:
-    """The tree's roots in document order, the `dropped` entries, and whether any row was dropped."""
+    """The tree's roots in document order, the `dropped` entries, and whether any row, line, table or group was lost."""
 
     roots: list[TreeNode]
     dropped: list[dict[str, Any]]
@@ -244,7 +263,7 @@ class _Reader:
             rule = next((i for i, pattern in self.sections if _fullmatch(pattern, text) is not None), None)
             if rule is not None:
                 self.close_section()
-                entry: dict[str, Any] = {"type": "section", "page": element["page"], "reason": ""}
+                entry = dropped_entry("section", element["page"], Cause.DECLARED_DROP, "")
                 self.dropped.append(entry)
                 self.section = (entry, rule)
                 self.section_elements = 1
@@ -261,10 +280,7 @@ class _Reader:
         if self.section is None:
             return
         entry, rule = self.section
-        entry["reason"] = (
-            f"section matched document.drop.sections[{rule}]; {self.section_elements} layout elements removed, "
-            "its heading included"
-        )
+        entry["reason"] = _SECTION_DROPPED_REASON.format(rule=rule, elements=self.section_elements)
         self.section = None
 
     def split_artifacts(self, element: dict[str, Any]) -> tuple[list[str], list[int]]:
@@ -286,11 +302,9 @@ class _Reader:
     def report_artifacts(self, element: dict[str, Any], removed: list[int]) -> None:
         for rule in removed:
             self.dropped.append(
-                {
-                    "type": "furniture",
-                    "page": element["page"],
-                    "reason": f"line matched document.drop.print_artifacts[{rule}]; removed",
-                }
+                dropped_entry(
+                    "furniture", element["page"], Cause.DECLARED_DROP, _ARTIFACT_LINE_REASON.format(rule=rule)
+                )
             )
 
     def lines(self, position: int, element: dict[str, Any], kept: list[str]) -> None:
@@ -333,16 +347,15 @@ class _Reader:
         if line is None:
             return
         if line.title is None and not line.parts:
-            where = "" if line.location.page is None else f" on page {line.location.page}"
+            where = "" if line.location.page is None else _ON_PAGE.format(page=line.location.page)
             self.count()
             self.dropped.append(
-                {
-                    "type": "paragraph",
-                    "page": line.location.page,
-                    "reason": (
-                        f"line {line.location.line}{where} matches document.lines but has no title or text; not read"
-                    ),
-                }
+                dropped_entry(
+                    "paragraph",
+                    line.location.page,
+                    Cause.UNREADABLE,
+                    _LINE_UNREADABLE_REASON.format(line=line.location.line, where=where),
+                )
             )
             self.mark_unreadable()
             return
@@ -395,15 +408,19 @@ class _Reader:
                 self.row(position, element["row_pages"][header_rows + r - 1], t, id_column, r, row)
             return
         if mismatched is not None:
+            # Not mark_unreadable(): that would let prune remove a group whose only table was dropped,
+            # turning a group_without_children failure into a success.
+            self.rows_dropped = True
             self.dropped.append(
-                {
-                    "type": "table",
-                    "page": element["page"],
-                    "reason": (
-                        f"table matches the headers of document.tables[{mismatched}] but has {width} columns, "
-                        f"not {len(self.shapes[mismatched]['columns'])}; its rows were not read"
+                dropped_entry(
+                    "table",
+                    element["page"],
+                    Cause.UNREADABLE,
+                    _TABLE_WIDTH_REASON.format(
+                        shape=mismatched, width=width, expected=len(self.shapes[mismatched]["columns"])
                     ),
-                }
+                    body_row_count=len(cells) - header_rows,
+                )
             )
 
     def guards_hold(self, columns: list[dict[str, Any]], cells: list[list[str]], header_rows: int, width: int) -> bool:
@@ -426,7 +443,7 @@ class _Reader:
         cell = fold(row[id_column], self.folds)
         pattern = self.patterns[f"document.tables[{t}].columns[{id_column}].pattern"]
         if not cell or _fullmatch(pattern, cell) is None:
-            self.drop_row(page, f"row {r} of table {self.tables} does not match the ID pattern of document.tables[{t}]")
+            self.drop_row(page, _ROW_ID_MISMATCH_REASON.format(row=r, table=self.tables, shape=t))
             return
         title: str | None = None
         text: str | None = None
@@ -445,7 +462,7 @@ class _Reader:
             else:
                 properties[column["property"]] = value
         if title is None and text is None:
-            self.drop_row(page, f"row {r} of table {self.tables} has no title or text under document.tables[{t}]")
+            self.drop_row(page, _ROW_EMPTY_REASON.format(row=r, table=self.tables, shape=t))
             return
         node_id = columns[id_column].get("prepend", "") + cell
         location = Location(page, table=self.tables, row=r)
@@ -455,11 +472,14 @@ class _Reader:
 
     def drop_row(self, page: int | None, reason: str) -> None:
         self.count()
-        self.dropped.append({"type": "row", "page": page, "reason": f"{reason}; not read"})
+        self.dropped.append(dropped_entry("row", page, Cause.UNREADABLE, reason))
         self.mark_unreadable()
 
     def mark_unreadable(self) -> None:
-        """Record a row or line dropped unread, in the range of the nearest preceding heading node."""
+        """Record a row or line dropped unread, in the range of the nearest preceding heading node.
+
+        A table dropped whole sets rows_dropped without this: its group must stay a problem, not be pruned.
+        """
         self.rows_dropped = True
         if self.last_heading is not None:
             self.unreadable.add(self.last_heading.index)
@@ -527,13 +547,14 @@ class _Reader:
         roots = self.prune(roots, 1, group_levels, removed)
         for read in sorted(removed, key=lambda read: read.node.index):
             page = read.location.page
-            where = "" if page is None else f" on page {page}"
+            where = "" if page is None else _ON_PAGE.format(page=page)
             self.dropped.append(
-                {
-                    "type": "heading",
-                    "page": page,
-                    "reason": f"group at heading {read.location.heading}{where} has no readable rows; not emitted",
-                }
+                dropped_entry(
+                    "heading",
+                    page,
+                    Cause.EMPTIED,
+                    _GROUP_EMPTIED_REASON.format(heading=read.location.heading, where=where),
+                )
             )
             self.rows_dropped = True
         stack = [(root, 1) for root in reversed(roots)]

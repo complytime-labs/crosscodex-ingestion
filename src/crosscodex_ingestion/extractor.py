@@ -11,7 +11,7 @@ Extraction strategy (two-stage):
     Each element records the page it starts on,
     and the first TITLE item becomes the document title in metadata.
     Blank headings and tables that can't be exported are not emitted;
-    each is recorded in metadata["dropped"] with its page and the reason.
+    each is recorded in metadata["dropped"] with its page, its cause and the reason.
 
   Fallback — _parse_markdown() cascade (runs when primary finds no elements):
     Used for .txt files, scanned PDFs, and documents where Docling emits no
@@ -25,8 +25,26 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from crosscodex_ingestion.dropped import Cause, dropped_entry
 from crosscodex_ingestion.heading_levels import infer_heading_levels
 from crosscodex_ingestion.layout_repair import find_furniture, plan_rejoins, render_chain, table_cells
+
+# Reasons of the `dropped` entries this module records. Integers and a bounded class name only, never document text.
+_MARGIN_TEXT_REASON = (
+    "text repeated in the page margin on {pages} pages; removed as an unlabelled running header or footer"
+)
+_EMPTY_HEADING_ATTACHED_REASON = "heading has no text; its content is attached to the heading above"
+_EMPTY_HEADING_TOP_LEVEL_REASON = "heading has no text; its content stays at the top level"
+_REPEATED_HEADER_REASON = (
+    "repeated header row of a table continued from page {tail_page}; removed when the parts were rejoined"
+)
+_TABLE_EXPORT_FAILED_NAMED_REASON = "table could not be exported to Markdown ({exception_name})"
+_TABLE_EXPORT_FAILED_REASON = "table could not be exported to Markdown"
+_TABLE_EMPTY_REASON = "table exported no content"
+_SHORT_PARAGRAPH_REASON = "paragraph has fewer than 5 words"
+
+# An exception class name safe to put in a reason: a plain identifier, short enough for the reason bound.
+_EXCEPTION_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 
 # Markdown heading pattern
 _HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.+)$")
@@ -193,14 +211,12 @@ class DocumentExtractor:
 
             if furniture and item.self_ref in furniture:
                 self.dropped.append(
-                    {
-                        "type": "furniture",
-                        "page": self._page_of(item),
-                        "reason": (
-                            f"text repeated in the page margin on {furniture[item.self_ref]} pages; "
-                            "removed as an unlabelled running header or footer"
-                        ),
-                    }
+                    dropped_entry(
+                        "furniture",
+                        self._page_of(item),
+                        Cause.PAGE_FURNITURE,
+                        _MARGIN_TEXT_REASON.format(pages=furniture[item.self_ref]),
+                    )
                 )
                 continue
 
@@ -209,15 +225,12 @@ class DocumentExtractor:
                 if not title:
                     # Leaving the heading stack untouched attaches what follows to the heading above.
                     self.dropped.append(
-                        {
-                            "type": "heading",
-                            "page": self._page_of(item),
-                            "reason": (
-                                "heading has no text; its content is attached to the heading above"
-                                if current_heading_id
-                                else "heading has no text; its content stays at the top level"
-                            ),
-                        }
+                        dropped_entry(
+                            "heading",
+                            self._page_of(item),
+                            Cause.EMPTY,
+                            _EMPTY_HEADING_ATTACHED_REASON if current_heading_id else _EMPTY_HEADING_TOP_LEVEL_REASON,
+                        )
                     )
                     continue
                 level = level_of[id(item)]
@@ -281,14 +294,12 @@ class DocumentExtractor:
                         }
                     )
                     self.dropped.extend(
-                        {
-                            "type": "row",
-                            "page": page,
-                            "reason": (
-                                f"repeated header row of a table continued from page {tail_page}; "
-                                "removed when the parts were rejoined"
-                            ),
-                        }
+                        dropped_entry(
+                            "row",
+                            page,
+                            Cause.REJOIN_HEADER,
+                            _REPEATED_HEADER_REASON.format(tail_page=tail_page),
+                        )
                         for page, tail_page in chain.removed_header_pages
                     )
                     continue
@@ -297,12 +308,18 @@ class DocumentExtractor:
                     cells = table_cells(item, doc)
                 except Exception as exc:
                     # Only the exception type: its message may quote document text.
-                    reason = f"table could not be exported to Markdown ({type(exc).__name__})"
-                    self.dropped.append({"type": "table", "page": self._page_of(item), "reason": reason})
+                    # It is kept only when it is a plain, short identifier: a class name is not bounded or ASCII-only.
+                    name = type(exc).__name__
+                    reason = (
+                        _TABLE_EXPORT_FAILED_NAMED_REASON.format(exception_name=name)
+                        if _EXCEPTION_NAME.fullmatch(name)
+                        else _TABLE_EXPORT_FAILED_REASON
+                    )
+                    self.dropped.append(dropped_entry("table", self._page_of(item), Cause.EXPORT_FAILED, reason))
                     continue
                 if not table_md:
                     self.dropped.append(
-                        {"type": "table", "page": self._page_of(item), "reason": "table exported no content"}
+                        dropped_entry("table", self._page_of(item), Cause.EXPORT_FAILED, _TABLE_EMPTY_REASON)
                     )
                     continue
                 element_id = self._next_element_id()
@@ -560,7 +577,7 @@ class DocumentExtractor:
 
         for para in merged:
             if len(para.split()) < 5:
-                self.dropped.append({"type": "paragraph", "page": None, "reason": "paragraph has fewer than 5 words"})
+                self.dropped.append(dropped_entry("paragraph", None, Cause.TOO_SHORT, _SHORT_PARAGRAPH_REASON))
                 continue
             element_id = self._next_element_id()
             self.elements.append(

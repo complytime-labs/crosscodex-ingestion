@@ -7,7 +7,7 @@ from typing import ClassVar
 import pytest
 
 from crosscodex_ingestion.extractor import ExtractionResult, extract_elements
-from crosscodex_ingestion.output_schema import validate_output
+from crosscodex_ingestion.output_schema import SCHEMA_VERSION, validate_output
 
 
 # Mock Docling types (avoid importing the real library in unit tests)
@@ -501,6 +501,7 @@ class TestBlankHeadings:
                 "type": "heading",
                 "page": 7,
                 "reason": "heading has no text; its content is attached to the heading above",
+                "cause": "empty",
             }
         ]
 
@@ -526,6 +527,7 @@ class TestBlankHeadings:
 
         assert [(e["type"], e["parent_id"]) for e in result.elements] == [("paragraph", None)]
         assert result.metadata["dropped"][0]["reason"] == "heading has no text; its content stays at the top level"
+        assert result.metadata["dropped"][0]["cause"] == "empty"
 
 
 class TestDroppedTables:
@@ -541,15 +543,47 @@ class TestDroppedTables:
 
         assert [e["type"] for e in result.elements] == ["heading", "paragraph"]
         assert result.metadata["dropped"] == [
-            {"type": "table", "page": 4, "reason": "table could not be exported to Markdown (ValueError)"}
+            {
+                "type": "table",
+                "page": 4,
+                "reason": "table could not be exported to Markdown (ValueError)",
+                "cause": "export_failed",
+            }
         ]
+
+    @pytest.mark.parametrize(
+        ("name", "reason"),
+        [
+            ("E" * 64, f"table could not be exported to Markdown ({'E' * 64})"),
+            ("E" * 65, "table could not be exported to Markdown"),
+            ("Erreuré", "table could not be exported to Markdown"),
+            ("ValueError\n", "table could not be exported to Markdown"),
+            ("1Error", "table could not be exported to Markdown"),
+        ],
+        ids=[
+            "64-characters-kept",
+            "65-characters-omitted",
+            "non-ascii-omitted",
+            "newline-omitted",
+            "digit-first-omitted",
+        ],
+    )
+    def test_exception_name_is_kept_only_when_it_is_a_short_identifier(self, name, reason):
+        """The class name is code, not document text, but a hostile one must not reach `reason`."""
+        error = type(name, (Exception,), {})("bad cell span")
+        items = [MockTableItem(error=error, prov=[MockProvenance(page_no=4)])]
+        result = extract_elements(MockDoclingDocument(items, pages=4), "", "pdf")
+
+        assert result.metadata["dropped"] == [{"type": "table", "page": 4, "reason": reason, "cause": "export_failed"}]
 
     def test_table_that_exports_nothing_is_recorded(self):
         items = [MockDocItem(label=DocItemLabel.SECTION_HEADER, text="Controls"), MockTableItem(markdown="  \n")]
         result = extract_elements(MockDoclingDocument(items), "", "pdf")
 
         assert [e["type"] for e in result.elements] == ["heading"]
-        assert result.metadata["dropped"] == [{"type": "table", "page": None, "reason": "table exported no content"}]
+        assert result.metadata["dropped"] == [
+            {"type": "table", "page": None, "reason": "table exported no content", "cause": "export_failed"}
+        ]
 
     def test_table_element_has_cells_header_rows_row_pages(self):
         grid = [[MockTableCell("ID", True), MockTableCell("Text", True)], [MockTableCell("AC-1"), MockTableCell("Do")]]
@@ -586,7 +620,12 @@ class TestDroppedTables:
 
         assert [e["type"] for e in result.elements] == ["paragraph"]
         assert result.metadata["dropped"] == [
-            {"type": "table", "page": 4, "reason": "table could not be exported to Markdown (ValueError)"}
+            {
+                "type": "table",
+                "page": 4,
+                "reason": "table could not be exported to Markdown (ValueError)",
+                "cause": "export_failed",
+            }
         ]
 
     def test_exported_table_becomes_an_element_under_its_heading(self):
@@ -663,13 +702,12 @@ class TestExtractionConformsToSchema:
     )
     def test_extraction_output_validates(self, doc, markdown, fmt):
         result = extract_elements(doc, markdown, fmt)
-        # Layout is the output shape before 1.4, which emits the structure found in it instead. Its cell
-        # model is worker-internal and never ships, so the schema has no place for it.
+        # The cell model is worker-internal and never ships, so the schema has no place for it.
         worker_internal = {"cells", "header_rows", "row_pages"}
         output = {
-            "schema_version": "1.3",
+            "schema_version": SCHEMA_VERSION,
             "elements": [{k: v for k, v in e.items() if k not in worker_internal} for e in result.elements],
-            "metadata": {**result.metadata, "processing_time_ms": 1.0},
+            "metadata": {**result.metadata, "processing_time_ms": 1.0, "structure_method": "heading"},
         }
 
         validate_output(output)
@@ -723,7 +761,7 @@ class TestMarkdownPreamble:
 
         assert [e["content"] for e in result.elements] == ["This paragraph has enough words to keep."]
         assert result.metadata["dropped"] == [
-            {"type": "paragraph", "page": None, "reason": "paragraph has fewer than 5 words"}
+            {"type": "paragraph", "page": None, "reason": "paragraph has fewer than 5 words", "cause": "too_short"}
         ]
 
 
@@ -769,7 +807,7 @@ class TestUnlabelledFurniture:
 
         assert [e["content"] for e in result.elements] == [f"Body {n} has enough words in it." for n in (1, 2, 3)]
         assert result.metadata["dropped"] == [
-            {"type": "furniture", "page": page, "reason": self.REASON} for page in (1, 2, 3)
+            {"type": "furniture", "page": page, "reason": self.REASON, "cause": "page_furniture"} for page in (1, 2, 3)
         ]
 
     def test_furniture_not_applied_to_docx(self):
@@ -842,7 +880,8 @@ class TestTableRejoin:
         assert table["cells"] == [self.HEADER, ["AC-1", "x"], ["AC-2", "x"], ["AC-3", "x"], ["AC-4", "x"]]
         assert table["row_pages"] == [1, 1, 2, 3, 4]
         assert result.metadata["dropped"] == [
-            {"type": "row", "page": page, "reason": self._row_reason(page - 1)} for page in (2, 3, 4)
+            {"type": "row", "page": page, "reason": self._row_reason(page - 1), "cause": "rejoin_header"}
+            for page in (2, 3, 4)
         ]
         assert measure_structure(result.elements)["table_rejoin_count"] == 3
 
@@ -856,7 +895,10 @@ class TestTableRejoin:
 
         [table] = self._tables(result)
         assert (table["cells"], table["header_rows"]) == ([*header, ["AC-1", "a"], ["AC-2", "b"]], 2)
-        assert result.metadata["dropped"] == [{"type": "row", "page": 2, "reason": self._row_reason(1)}] * 2
+        assert (
+            result.metadata["dropped"]
+            == [{"type": "row", "page": 2, "reason": self._row_reason(1), "cause": "rejoin_header"}] * 2
+        )
 
     @pytest.mark.parametrize("fmt", ["docx", "html", "txt"])
     def test_no_join_docx_html_txt(self, fmt):
@@ -978,9 +1020,12 @@ class TestTableRejoin:
         result = extract_elements(build(), None, "pdf")
 
         furniture = "text repeated in the page margin on 3 pages; removed as an unlabelled running header or footer"
-        row = {"type": "row", "page": 2, "reason": self._row_reason(1)}
+        row = {"type": "row", "page": 2, "reason": self._row_reason(1), "cause": "rejoin_header"}
         if len(secret) <= 100:
-            margin = [{"type": "furniture", "page": page, "reason": furniture} for page in (1, 2, 3)]
+            margin = [
+                {"type": "furniture", "page": page, "reason": furniture, "cause": "page_furniture"}
+                for page in (1, 2, 3)
+            ]
             assert result.metadata["dropped"] == [margin[0], row, margin[1], margin[2]]
         else:
             # Too long to be furniture: the text stays as content and only the header row is reported.
@@ -1019,5 +1064,10 @@ class TestTableRejoin:
         [table] = self._tables(result)
         assert (table["content"], table["row_pages"]) == (expected_first, [1, 1])
         assert result.metadata["dropped"] == [
-            {"type": "table", "page": 2, "reason": "table could not be exported to Markdown (ValueError)"}
+            {
+                "type": "table",
+                "page": 2,
+                "reason": "table could not be exported to Markdown (ValueError)",
+                "cause": "export_failed",
+            }
         ]

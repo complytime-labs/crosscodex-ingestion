@@ -19,6 +19,7 @@ import pytest
 from crosscodex_ingestion.config import IngestionSettings
 from crosscodex_ingestion.converter import build_document_converter
 from crosscodex_ingestion.document_mapping import apply_mapping
+from crosscodex_ingestion.dropped import Cause
 from crosscodex_ingestion.extractor import extract_elements
 from crosscodex_ingestion.html_backend import html_backend_for
 from crosscodex_ingestion.html_profile import load_html_profiles
@@ -131,7 +132,12 @@ async def test_nist53b_excerpt_pdf_through_its_mapping_equals_the_oracle(grpc_se
     oracle = _oracle("nist-sp800-53b-mapping-excerpt")
     # The excerpt holds two families (PL and PM) and the page-51 5-column part, which is dropped whole.
     assert nist53b_failures(output_nodes(output["elements"]), oracle, mapping, families=2) == []
-    assert [entry["page"] for entry in output["metadata"]["dropped"] if entry["type"] == "table"] == [2]
+    dropped = output["metadata"]["dropped"]
+    assert all(entry["cause"] in {cause.value for cause in Cause} for entry in dropped)
+    tables = [entry for entry in dropped if entry["type"] == "table"]
+    assert [entry["page"] for entry in tables] == [2]
+    # One row for each of the 31 lost IDs (the unit `_nist53b()` fixture pins the same count).
+    assert [(entry["cause"], entry["body_row_count"]) for entry in tables] == [("unreadable", 31)]
     assert "mapping_rows_dropped" in output["metadata"]["structure"]["warnings"]
 
 
@@ -152,6 +158,7 @@ async def test_html_through_line_and_drop_rules_equals_the_reader_in_process(grp
     _assert_mapping_recorded(output, byproducts, mapping_id)
     assert output["elements"] == emit_elements(expected.roots)
     assert output["metadata"]["dropped"] == [*layout.metadata["dropped"], *expected.dropped]
+    assert all(entry["cause"] in {cause.value for cause in Cause} for entry in output["metadata"]["dropped"])
     assert expected.dropped, "the NIS2 mapping's drop rules must remove sections for this spec to bind them"
 
 

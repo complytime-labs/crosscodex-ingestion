@@ -37,7 +37,8 @@ from crosscodex_ingestion.fallback import LayoutError
 from crosscodex_ingestion.html_backend import html_backend_for
 from crosscodex_ingestion.html_profile import HtmlProfile, HtmlProfileRegistry, load_html_profiles
 from crosscodex_ingestion.mapping import Mapping, MappingError, MappingRegistry, load_registry
-from crosscodex_ingestion.output_schema import SCHEMA_VERSION, validate_output
+from crosscodex_ingestion.output_schema import SCHEMA_VERSION, OutputSchemaError, validate_output
+from crosscodex_ingestion.quality import NO_HEADINGS_MIN_ELEMENTS, measure_structure
 from crosscodex_ingestion.structured import (
     ERROR_FILE_NAME,
     INPUT_ERROR_EXIT_CODE,
@@ -1706,6 +1707,18 @@ class TestRunDocumentMapping:
         assert metadata["structure"]["warnings"] == []
         assert metadata["dropped"] == []
 
+    def test_a_table_dropped_whole_appends_the_warning_after_the_extractors(self, tmp_path):
+        wide_rows = [["#", "Description", "Level", "Extra"], ["1.1.2", "z", "1", "e"]]
+        wide = _element("table", "| table |", 5, cells=wide_rows, header_rows=1, row_pages=[5, 5])
+        head, line = _readable_layout()[:2], _readable_layout()[-1]
+        layout = [*head, _asvs_table(["1.1.1", "Verify x.", "1"]), _x_table(["X1", "Extra."]), wide, line]
+        metadata = {"dropped": []}
+
+        run_document_mapping(layout, metadata, _structure(["table_rejoined"]), _job(), tmp_path / ERROR_FILE_NAME)
+
+        assert [(d["type"], d["cause"]) for d in metadata["dropped"]] == [("table", "unreadable")]
+        assert metadata["structure"]["warnings"] == ["table_rejoined", "mapping_rows_dropped"]
+
     def test_catalog_version_is_null_without_a_version(self, tmp_path):
         document = {k: v for k, v in DOCUMENT_MAPPING.items() if k != "version"}
         metadata = {"dropped": []}
@@ -1861,3 +1874,50 @@ class TestRealWorkerDocumentMapping:
 
         codes = [problem.split(" ", 1)[0] for problem in raised.value.problems]
         assert codes[:4] == ["document.headings", "document.tables[0]", "document.tables[1]", "document.lines"]
+
+
+class TestWorkerCannotSetSchemaVersion:
+    """The parent stamps schema_version; a worker that wrote one could pick the schema its output is checked by."""
+
+    @staticmethod
+    async def _convert(path: str):
+        output = {"schema_version": "9.9-hostile", "elements": [], "metadata": {}}
+
+        async def run_worker(*args, **kwargs):
+            return converter._WorkerResult(0, "", 1.0, output, None)
+
+        with patch("crosscodex_ingestion.converter._run_worker", run_worker):
+            if path == "document":
+                return await convert_document("/tmp/x.pdf", "pdf", IngestionSettings(), PROFILES, DOC_REGISTRY)
+            return await convert_structured("/tmp/x.json", ASVS, IngestionSettings())
+
+    @pytest.mark.parametrize("path", ["document", "structured"])
+    async def test_a_schema_version_in_the_worker_output_is_rejected(self, path):
+        with pytest.raises(OutputSchemaError) as raised:
+            await self._convert(path)
+
+        assert [v.location for v in raised.value.violations] == ["schema_version"]
+        assert "the worker must not set schema_version" in str(raised.value)
+        assert "9.9-hostile" not in str(raised.value)
+
+
+class TestDocumentWarningCodesMatchTheEmitters:
+    """The parent's allow-list must cover exactly what the worker's emitters can produce, or an honest run fails."""
+
+    def test_every_emitted_code_is_allowed_and_the_allow_list_has_no_extras(self, tmp_path):
+        from crosscodex_ingestion.worker import DOCUMENT_STRUCTURE_WARNING_CODES
+
+        flat = [_element("paragraph", f"line {i}", parent_id=None) for i in range(NO_HEADINGS_MIN_ELEMENTS)]
+        rejoined = [_element("table", "| table |", cells=[["a"]], row_pages=[1, 2], parent_id=None)]
+        metadata = {"dropped": []}
+        run_document_mapping(_readable_layout(), metadata, _structure([]), _job(), tmp_path / ERROR_FILE_NAME)
+
+        emitted = {
+            *measure_structure(flat)["warnings"],
+            *measure_structure(rejoined)["warnings"],
+            *metadata["structure"]["warnings"],
+        }
+
+        assert emitted == {"no_headings", "table_rejoined", "mapping_rows_dropped"}
+        assert emitted == DOCUMENT_STRUCTURE_WARNING_CODES
+        assert len(DOCUMENT_STRUCTURE_WARNING_CODES) == 3

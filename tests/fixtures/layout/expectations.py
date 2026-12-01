@@ -22,17 +22,20 @@ TABLE_COUNT = {ASVS: 10, NIST_53B: 2}
 WARNINGS = {ASVS: ["table_rejoined"], CPG: [], NIST_171R3: [], NIST_53B: ["table_rejoined"]}
 
 DROPPED: dict[str, list[dict[str, Any]]] = {
-    ASVS: [{"type": "row", "page": page, "reason": ROW_REASON.format(page - 1)} for page in (2, 3, 4)],
+    ASVS: [
+        {"type": "row", "page": page, "reason": ROW_REASON.format(page - 1), "cause": "rejoin_header"}
+        for page in (2, 3, 4)
+    ],
     CPG: [],
     NIST_171R3: [],
     NIST_53B: [
-        {"type": "furniture", "page": 1, "reason": FURNITURE_REASON.format(4)},
-        {"type": "row", "page": 2, "reason": ROW_REASON.format(1)},
-        {"type": "row", "page": 2, "reason": ROW_REASON.format(1)},
-        {"type": "row", "page": 3, "reason": ROW_REASON.format(2)},
-        {"type": "row", "page": 3, "reason": ROW_REASON.format(2)},
-        {"type": "furniture", "page": 2, "reason": FURNITURE_REASON.format(4)},
-        {"type": "furniture", "page": 3, "reason": FURNITURE_REASON.format(4)},
-        {"type": "furniture", "page": 4, "reason": FURNITURE_REASON.format(4)},
+        {"type": "furniture", "page": 1, "reason": FURNITURE_REASON.format(4), "cause": "page_furniture"},
+        {"type": "row", "page": 2, "reason": ROW_REASON.format(1), "cause": "rejoin_header"},
+        {"type": "row", "page": 2, "reason": ROW_REASON.format(1), "cause": "rejoin_header"},
+        {"type": "row", "page": 3, "reason": ROW_REASON.format(2), "cause": "rejoin_header"},
+        {"type": "row", "page": 3, "reason": ROW_REASON.format(2), "cause": "rejoin_header"},
+        {"type": "furniture", "page": 2, "reason": FURNITURE_REASON.format(4), "cause": "page_furniture"},
+        {"type": "furniture", "page": 3, "reason": FURNITURE_REASON.format(4), "cause": "page_furniture"},
+        {"type": "furniture", "page": 4, "reason": FURNITURE_REASON.format(4), "cause": "page_furniture"},
     ],
 }

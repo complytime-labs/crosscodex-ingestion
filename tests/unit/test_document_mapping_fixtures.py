@@ -207,6 +207,7 @@ def test_nist53b_excerpt_drops_the_five_column_part_and_the_leaked_header_row() 
             "type": "row",
             "page": 1,
             "reason": "row 1 of table 1 does not match the ID pattern of document.tables[0]; not read",
+            "cause": "unreadable",
         },
         {
             "type": "table",
@@ -214,6 +215,8 @@ def test_nist53b_excerpt_drops_the_five_column_part_and_the_leaked_header_row() 
             "reason": (
                 "table matches the headers of document.tables[0] but has 5 columns, not 6; its rows were not read"
             ),
+            "cause": "unreadable",
+            "body_row_count": 31,  # one row for each lost ID
         },
     ]
     assert _nist53b().rows_dropped
@@ -330,6 +333,7 @@ NIS2_DROPPED = [
         "type": "section",
         "page": None,
         "reason": f"section matched document.drop.sections[{i}]; {n} layout elements removed, its heading included",
+        "cause": "declared_drop",
     }
     for i, n in ((0, 7), (1, 7), (1, 2))
 ]

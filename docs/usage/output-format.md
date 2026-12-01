@@ -12,7 +12,7 @@ clauses, `(a)` and `(b)`. Clause `(a)` splits again, so it is a `section`; `(b)`
 
 ```json
 {
-  "schema_version": "1.6",
+  "schema_version": "1.7",
   "elements": [
     {"element_id": "e-001", "type": "heading", "content": "Nested", "page": null, "level": 1, "parent_id": null, "style": {}, "id": "sec-1.a", "role": "section", "title": "Nested", "text": "lead1 lead2 lead3 lead4 lead5 lead6 lead7 lead8 lead9 lead10 lead11 lead12 lead13 lead14 lead15 lead16 lead17 lead18 lead19 lead20 lead21 lead22 lead23 lead24 lead25 lead26 lead27 lead28 lead29 lead30\n1. mid1 mid2 mid3 mid4 mid5 mid6 mid7 mid8 mid9 mid10 mid11 mid12 mid13 mid14 mid15 mid16 mid17 mid18 mid19 mid20 mid21 mid22 mid23 mid24 mid25 mid26 mid27 mid28 mid29 mid30\n  i. p1 p2 p3 p4 p5 p6 p7 p8 p9\n  ii. q1 q2 q3 q4 q5 q6 q7 q8 q9\n2. r1 r2 r3 r4 r5 r6 r7 r8 r9", "properties": {"label": "a"}},
     {"element_id": "e-002", "type": "paragraph", "content": "lead1 lead2 lead3 lead4 lead5 lead6 lead7 lead8 lead9 lead10 lead11 lead12 lead13 lead14 lead15 lead16 lead17 lead18 lead19 lead20 lead21 lead22 lead23 lead24 lead25 lead26 lead27 lead28 lead29 lead30\n1. mid1 mid2 mid3 mid4 mid5 mid6 mid7 mid8 mid9 mid10 mid11 mid12 mid13 mid14 mid15 mid16 mid17 mid18 mid19 mid20 mid21 mid22 mid23 mid24 mid25 mid26 mid27 mid28 mid29 mid30\n  i. p1 p2 p3 p4 p5 p6 p7 p8 p9\n  ii. q1 q2 q3 q4 q5 q6 q7 q8 q9\n2. r1 r2 r3 r4 r5 r6 r7 r8 r9", "page": null, "level": null, "parent_id": "e-001", "style": {}, "id": null},
@@ -51,7 +51,7 @@ For an HTML page that matched a profile, `metadata` also carries the profile tha
 | `metadata.page_count`         | Pages in the source; `null` for unpaginated formats.                                                                                                      |
 | `metadata.title`              | Document title as Docling labelled it, or `null`.                                                                                                         |
 | `metadata.processing_time_ms` | Wall time of the conversion worker.                                                                                                                       |
-| `metadata.dropped`            | Source content that was not emitted as an element, each with `type`, `page` and `reason`. Empty when nothing was dropped.                                 |
+| `metadata.dropped`            | Source content that was not emitted as an element, each with `type`, `page`, `reason` and (1.7) `cause`. Empty when nothing was dropped. See "What was dropped".                                 |
 | `id` (1.1)                    | The node's ID: from the source for structured sources, derived by the fallback structurer for documents (since 1.4); unique among non-null ids. `null` on an element without an ID of its own. |
 | `title` (1.1)                 | The node's title (the source's, or for documents the heading's). Since 1.3, an element with a string `id` always carries it (`null` when the node has no title), headings included.               |
 | `role` (1.3)                  | `group`, `control` or (1.4) `section`, on every element with a string `id`. For structured sources the mapping decides (see "Writing a mapping" in Structured sources); for documents it is `control` or `section`.  |
@@ -60,7 +60,7 @@ For an HTML page that matched a profile, `metadata` also carries the profile tha
 | `metadata.source` (1.1)       | Present for structured sources: `kind` (`structured`), `format`, `mapping` (`id`, `sha256`, `mapping_version`), `node_count`, `unmapped_fields`; since 1.3 also `catalog_version`, the mapping's `version` or `null`. |
 | `metadata.source` (1.6)       | For a document read through a document mapping: `kind` (`document`), `format` (`pdf`, `docx`, `html` or `txt`), `mapping` (`id`, `sha256`, `mapping_version`), `catalog_version`, `node_count`. There is no `unmapped_fields`. |
 | `metadata.structure_method` (1.4) | How the structure was found, always present: `mapping` (structured sources and documents read through a mapping), or `heading`, `table`, `pattern` (the fallback structurer's tier for a document). |
-| `metadata.structure` (1.2)    | Structure signals: `heading_count`, `table_count`, `max_heading_depth`, `unparented_count`, `fragment_count`, `table_rejoin_count` (1.5: page breaks across which a PDF table's parts were rejoined), and `warnings` (open-ended codes such as `no_headings`, and since 1.5 `table_rejoined`, and since 1.6 `mapping_rows_dropped`). |
+| `metadata.structure` (1.2)    | Structure signals: `heading_count`, `table_count`, `max_heading_depth`, `unparented_count`, `fragment_count`, `table_rejoin_count` (1.5: page breaks across which a PDF table's parts were rejoined), and `warnings` (open-ended codes such as `no_headings`, and since 1.5 `table_rejoined`, and since 1.6 `mapping_rows_dropped`; see "What was dropped"). At most 32 codes of at most 64 characters each (1.7). |
 | `metadata.html_profile` (1.2) | Present when an HTML profile shaped the conversion: `id` and the `sha256` of the profile file (see "HTML profiles").                                      |
 
 ## PDF heading levels
@@ -242,8 +242,8 @@ Since 1.6 a PDF, DOCX, HTML or text document can be read through a reviewed docu
   | `heading` | `group at heading <n> [on page <p>] has no readable rows; not emitted` |
 
   `dropped` is in document order, except that the `heading` entries of removed groups come after all the others.
-- When a row, a line or a group was not read, `metadata.structure.warnings` contains `mapping_rows_dropped`.
-  `metadata.structure` still describes the layout, as for the fallback.
+- When a row, a line, a table or a group was not read, `metadata.structure.warnings` contains `mapping_rows_dropped`
+  (see "What was dropped"). `metadata.structure` still describes the layout, as for the fallback.
 - A mapping that cannot find what it declares fails the conversion (`ERROR_CODE_INVALID_ARGUMENT`) and stores
   nothing; it never falls back. The message lists up to 20 problems and the total, locating each as `page 12,
   table 3, row 7`, `page 4, heading 2` or a line number, and never quotes the document.
@@ -271,6 +271,54 @@ is not. A table with a caption, footnote or other content between its parts is j
 is the table's own, or blank. A table that can't be exported, or whose later part is nothing but the repeated
 header, is never joined. The thresholds are fixed, not configurable.
 
+## What was dropped
+
+`metadata.dropped` lists every piece of source content the service did not emit, so a conversion never loses
+content silently. Each entry has:
+
+| Field | Meaning |
+|---|---|
+| `type` | What was dropped: `heading`, `table`, `row`, `furniture`, `paragraph` or `section`. |
+| `page` | 1-based page, or `null` when unknown or the format has no pages. At most 2147483647 (1.7). |
+| `reason` | A sentence for people. It never quotes document text. From 1.7 it is 1 to 256 printable ASCII characters. Do not parse it. |
+| `cause` (1.7) | Why, as one of the values below. Present on every entry from 1.7. This is the field to branch on. |
+| `body_row_count` (1.7) | Only on an entry with `type` `table` and `cause` `unreadable`, where it is required: the table's rows after its header rows. It counts rows, not controls. A table that had only header rows gives 0. |
+
+| `cause` | Meaning | Content lost? |
+|---|---|---|
+| `rejoin_header` | A repeated header row, removed when a table's parts split across pages were rejoined. | no |
+| `page_furniture` | Text repeated in the page margins, removed as an unlabelled running header or footer. | no |
+| `declared_drop` | Content removed by a rule the document mapping declares (`drop.sections`, `drop.print_artifacts`). | no |
+| `empty` | An item with no text to keep, such as a heading with no text. | no |
+| `too_short` | A paragraph of under 5 words, dropped when a document with no headings and no repeating section pattern is split into paragraphs. | no |
+| `unreadable` | Content a document mapping rule matched but could not read into a node: a row, a line or a whole table. | yes |
+| `export_failed` | A table the converter could not export to Markdown, or that exported no content. | yes |
+| `emptied` | A mapping group that was read but not emitted, because unreadable rows or lines left it, or every group under it, without children. | yes |
+
+**The rule for consumers:** an entry is a loss when its `cause` is not one of the five routine values
+(`rejoin_header`, `page_furniture`, `declared_drop`, `empty`, `too_short`). Write the test that way round, so a
+cause a later minor version adds counts as a loss until you learn it. Do not enumerate the losses.
+
+`page_furniture` and `too_short` are heuristics. They can, rarely, remove real text (a short line that
+happens to repeat in the margin, a genuine paragraph of four words), so a routine cause is not proof that
+nothing needed was removed. The `declared_drop` rules are written by the mapping's reviewers.
+
+From 1.7 `mapping_rows_dropped` is in `metadata.structure.warnings` of a mapping's output if and only if some
+entry has the cause `unreadable` or `emptied`: that is, a row, a line, a table or a group was not read. A
+table the mapping dropped whole (its column count did not match the rule) is one `table` entry with
+`body_row_count`, and it sets the warning. Dropping a table does not remove its group: a group left
+without children only by a table dropped whole still fails the conversion, as before. If the group's range also
+has an unreadable row or line, the group is removed and listed instead.
+
+`dropped` has no fixed maximum length. Its size is bounded by the deployment's document limits
+(`MAX_PAGES`, `MAX_STRUCTURED_NODES`, `MAX_EXTRACTION_LENGTH`), so count entries per `type` and `cause`
+instead of expecting a small number. Warning codes in `metadata.structure.warnings` are at most 64
+characters, and there are at most 32 of them (1.7). The service never repeats a code.
+
+A `reason` for a table that could not be exported ends in the exception class name, such as
+`table could not be exported to Markdown (ValueError)`. The name is left out when it is not a plain identifier
+of at most 64 characters, so `cause` is the field to rely on.
+
 ## What version 1.0 guarantees
 
 These hold for every 1.x output, and version 1.1 adds the guarantees in [Structured sources](structured-sources.md).
@@ -297,14 +345,15 @@ These hold for every 1.x output, and version 1.1 adds the guarantees in [Structu
 `schema_version` is `MAJOR.MINOR`. There is one schema file per major, and its name carries the
 major (`-v1`).
 
-- A **minor** version only adds optional fields (on elements or in `metadata`). Every field and guarantee
-  of earlier minors keeps its meaning. **Readers must ignore fields they don't know**, so a reader written
-  for 1.0 reads any 1.x output.
+- A **minor** version adds fields or bounds and never removes or renames one. Every field and guarantee of
+  earlier minors keeps its meaning. A new field is optional, or required only from that minor on (1.4, 1.5
+  and 1.7 do this), so outputs stored under an earlier minor stay valid. **Readers must ignore fields they
+  don't know.** A reader written for an older minor can still read the fields it knows in any 1.x output.
 - A **major** version is anything else: removing, renaming or retyping a field, a new `type` value,
   or a weaker guarantee.
 - Readers should check the major of `schema_version` and reject a major they don't know.
-- The `-v1` file validates every released 1.x output: `schema_version` lists each released minor, and
-  fields added by a minor are optional, so outputs stored under an earlier minor stay valid. The file
+- The `-v1` file validates every released 1.x output: `schema_version` lists each released minor, and a
+  field a minor requires is required only for outputs of that minor or later. The file
   rejects fields it doesn't define, so validate with a copy at least as new as the output (a 1.0-era
   copy rejects fields that 1.1 adds).
 
@@ -317,3 +366,4 @@ major (`-v1`).
 | 1.4 | Required `metadata.structure_method`; `role` `section`. Documents now carry `id`, `role`, `title` and `text` like structured sources. |
 | 1.5 | Required `metadata.structure.table_rejoin_count`; `metadata.dropped` types `row`, `furniture` and `paragraph`; warning `table_rejoined`. A PDF's split tables are rejoined and its unlabelled running headers and footers removed. |
 | 1.6 | `metadata.source` of kind `document` (a document read through a document mapping); `metadata.dropped` type `section`; warning `mapping_rows_dropped`. `structure_method` `mapping` now also covers documents. |
+| 1.7 | Required `metadata.dropped[].cause` (eight values, five routine and three loss); `body_row_count` on a table a document mapping dropped whole; `mapping_rows_dropped` also covers that table. Bounds: `reason` 1 to 256 printable ASCII characters, warning codes at most 64 characters and 32 per output, dropped `page` at most 2147483647. |
