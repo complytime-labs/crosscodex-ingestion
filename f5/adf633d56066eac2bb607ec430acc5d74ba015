@@ -1,0 +1,55 @@
+src/crosscodex_ingestion/schemas/structured-output-v1.json
+  s_b5fc7429c0f84b::t_0132541986557f 12,23,54,72-118,133-140,236-248,253,276-280,376
+  s_b5fc7429c0f84b::t_0f46b30a78cdc1 249-252
+tests/unit/test_output_schema.py
+  s_b5fc7429c0f84b::t_d73d5bfe8c79bb 4,14,31,33,656-668,671-672,673-696,698-700,702-707,709-710,712-713,715-719,721-722,724-725,727-731,733-734,736-744,746-750,752-760,762-765,767-769,779-781,783-784,786-790,792-796,799-803,805-809,811-830,832-843
+  s_b5fc7429c0f84b::t_6db48e60bd0d2c 24-25,27-30,96-98,171,274-275,506,566-568,573,669-670,697,701,708,711,714,720,723,726,732,735,745,751,761,766,770-778,782,785,791,797-798,804,810,831
+src/crosscodex_ingestion/document_mapping.py
+  s_b5fc7429c0f84b::t_75debdd6894bab 33,37-54,266,283,305-307,350,353-358,415-420,422-423,446,465,475,550,552-557
+  s_b5fc7429c0f84b::t_2af552ab9b5afe 147,411-413,479-482
+src/crosscodex_ingestion/dropped.py
+  s_b5fc7429c0f84b::t_32813263e3c3e0 1-40
+src/crosscodex_ingestion/extractor.py
+  s_b5fc7429c0f84b::t_6bb7ca48cfd308 28,32-48,214-219,228-233,297-302,311-318,322,580
+src/crosscodex_ingestion/output_schema.py
+  s_b5fc7429c0f84b::t_93c12b29eeea6f 26
+tests/fixtures/layout/expectations.py
+  s_b5fc7429c0f84b::t_26df9ed0139356 25-28,32-39
+tests/unit/test_document_mapping.py
+  s_b5fc7429c0f84b::t_bc26032a705041 187,264-265,271-273,293-335,356-357,383,389,395,435,538-544,579,870,1005,1136-1141
+  s_b5fc7429c0f84b::t_a6a619511fe145 114-117,269,274-292
+tests/unit/test_document_mapping_fixtures.py
+  s_b5fc7429c0f84b::t_eb157fe418a874 210,218-219,336
+tests/unit/test_dropped.py
+  s_b5fc7429c0f84b::t_12f8cc437cd7b4 1-189
+tests/unit/test_extractor.py
+  s_b5fc7429c0f84b::t_ef91a6764744bc 10,504,530,546-551,554-578,584-586,623-628,705,708,710,764,810,883-884,898-901,1023,1025-1028,1067-1072
+tests/unit/test_worker.py
+  s_b5fc7429c0f84b::t_7988e6636948fd 1029-1031
+src/crosscodex_ingestion/converter.py
+  s_b5fc7429c0f84b::t_083af1e7257d3c 348
+tests/unit/test_converter.py
+  s_b5fc7429c0f84b::t_3c1f3a04a9f914 1709-1720
+tests/integration/test_document_mapping_e2e.py
+  s_b5fc7429c0f84b::t_c1472d296c62c6 22,135-140,161
+tests/integration/test_layout_repair_e2e.py
+  s_b5fc7429c0f84b::t_e62d15304a3b33 15,62
+tests/integration/test_table_drop_e2e.py
+  s_b5fc7429c0f84b::t_52db99fd1f01ad 38-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f5adf633d56066eac2bb607ec430acc5d74ba015",
+  "prompts": {},
+  "sessions": {
+    "s_b5fc7429c0f84b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80046786-aaf4-46da-b340-40020f7fc9af",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
