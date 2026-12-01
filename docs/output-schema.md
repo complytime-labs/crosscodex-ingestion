@@ -24,11 +24,10 @@ non-Python files under `src/crosscodex_ingestion/`). `output_schema.py` loads it
 `importlib.resources`, runs `check_schema` and builds one `Draft202012Validator` at import, so a broken
 schema fails service start-up, not a conversion.
 
-**One file per major; it validates every released minor.** The schema's `schema_version` is an `enum` of
-every released 1.x, not a `const`. Outputs already stored under 1.0 must keep validating after 1.1 ships,
-and they do, because a minor only adds optional fields. The version the service emits is the separate
-constant `SCHEMA_VERSION` in `output_schema.py`. Import fails if the enum doesn't list it, so the two can't
-drift apart.
+**One file per major; it validates every released minor.** The schema's `schema_version` is an `enum` of every released
+1.x, not a `const`. Outputs already stored under 1.0 must keep validating after 1.1 ships, and they do, because a
+minor's new fields are optional or required only from that minor on. The version the service emits is the separate
+constant `SCHEMA_VERSION` in `output_schema.py`. Import fails if the enum doesn't list it, so the two can't drift apart.
 
 **Rules JSON Schema can't express are checked in code.** JSON Schema can't relate one array item to
 another, or compare a value with an array's length. So unique `element_id`, "a non-null `parent_id` names
@@ -36,11 +35,11 @@ an earlier element", "non-null source `id` values are unique" (1.1) and "`metada
 the number of elements" live in `_reference_violations`. It runs only when the schema passes, so it can rely
 on every field being present and typed. Further cross-element rules belong beside it.
 
-**The schema is closed; tolerance is the reader's job.** Every object has `additionalProperties: false`.
-The schema states exactly what one version emits, so a field added in code without a schema change fails
-the service's own validation and tests instead of reaching consumers unannounced. Forward compatibility
-comes from the version policy instead: minors only add optional fields, and readers must ignore fields
-they don't know ([Versions](usage/output-format.md#versions)). The cost: a consumer that validates with the schema needs a copy at
+**The schema is closed; tolerance is the reader's job.** Every object has `additionalProperties: false`. The schema
+states exactly what one version emits, so a field added in code without a schema change fails the service's own
+validation and tests instead of reaching consumers unannounced. Forward compatibility comes from the version policy
+instead: a minor adds fields (optional, or required only from that minor on), and readers must ignore fields they don't
+know ([Versions](usage/output-format.md#versions)). The cost: a consumer that validates with the schema needs a copy at
 least as new as the output, because a 1.0-era copy rejects fields that 1.1 adds.
 
 **A non-conforming output is `ERROR_CODE_INTERNAL`, with a specific message.** (`ErrorCode` and
@@ -69,8 +68,8 @@ rejoin (`row`) and unlabelled running headers and footers (`furniture`); see "1.
 repair". Text before the first heading or section is emitted as
 top-level paragraphs (`parent_id: null`), not dropped. `run_conversion` logs each
 entry at WARNING with the document id; the subprocess can't log usefully, because its stderr is read
-only when it fails. A drop's `reason` names only the exception type, since exception messages may
-quote document text.
+only when it fails. A drop's `reason` names only the exception type (and, since 1.7, only when it is a
+plain identifier), since exception messages may quote document text.
 
 **Blank headings are skipped without touching the heading stack.** That attaches the content under one to
 the nearest non-blank heading above, and it keeps a blank heading from closing the sections above it.
@@ -117,13 +116,18 @@ can't contain a table the typed pass dropped, so `metadata.dropped` is kept when
 
 ## Changing the schema
 
-1. Decide minor or major by the [Versions](usage/output-format.md#versions) rules. Adding an optional field is minor; anything that
-   could break an existing reader is major.
-2. For a minor: edit `schemas/structured-output-v1.json`, add the new fields as optional (never to
-   `required`), append the new version to the `schema_version` `enum` (never remove one), and bump
-   `SCHEMA_VERSION` in `output_schema.py`. For a major: create a new file and `$id` for the new major
-   with a fresh `enum`. Keep the old file, so outputs already stored can still be validated, and point
-   `output_schema.py` at the new one.
+1. Decide minor or major by the [Versions](usage/output-format.md#versions) rules. Adding an optional field is minor.
+   So is adding a field or bound that is required only from the new minor on, behind a version gate (step 2): outputs
+   stored under an earlier minor stay valid. Anything that could break an existing reader is major.
+2. For a minor: edit `schemas/structured-output-v1.json`, add the new fields as optional. A field that must be required
+   goes in a top-level `allOf` version gate, never in the object's own `required` (1.4, 1.5 and 1.7 did this). Append
+   the new version to the `schema_version` `enum` (never remove one) and bump `SCHEMA_VERSION` in `output_schema.py`.
+   Then check the top-level `allOf` gates, which come in two forms. The two gates that list the versions that **have** a
+   rule (`structure_method` required, `table_rejoin_count` required) must have the new minor added by hand, or the
+   requirement lapses silently at that minor. The gates that list the versions **before** a rule (the `else` form, such
+   as the 1.7 gate for `cause` and the bounds) need no edit: every later minor falls into the `else` and inherits the
+   rule. For a major: create a new file and `$id` for the new major with a fresh `enum`. Keep the old file, so outputs
+   already stored can still be validated, and point `output_schema.py` at the new one.
 3. Make the producer emit the change, and update `tests/unit/output_samples.py` so it still conforms.
 4. Add positive and negative cases to `tests/unit/test_output_schema.py`, and run
    `task test:integration` (`tests/integration/test_output_schema_e2e.py` validates real conversions of
@@ -314,3 +318,42 @@ converted without a mapping differs from 1.5 only in `schema_version`.
 - The mapping runs in the Docling worker after layout repair. Its problems reach the parent only as codes and
   integers, which the parent renders from its own templates (see `docs/dev/architecture.md`, "Document
   mappings").
+
+## 1.7: a machine-readable contract for dropped content
+
+`cause` is required on every `metadata.dropped` entry, a table a document mapping drops whole carries
+`body_row_count`, and the `reason`, `page` and warning fields have bounds. 1.0 to 1.6 outputs still validate:
+every 1.7 rule is behind a version gate, and a copy older than 1.7 rejects a 1.7 output, so validate with a copy at
+least as new as the output.
+
+- `cause` is a single `enum` of eight values: five routine (`rejoin_header`, `page_furniture`, `declared_drop`,
+  `empty`, `too_short`) and three loss (`unreadable`, `export_failed`, `emptied`). The partition is in the
+  field's `description`, and `docs/usage/output-format.md` ("What was dropped") defines each value. Every drop
+  site builds its entry through `dropped_entry` in `dropped.py`, so no site can omit a cause and each site has
+  one value. Below 1.7 the field is forbidden.
+- **`cause` is required through an `else`.** One top-level `allOf` item keys on the closed list of versions before
+  1.7: its `then` forbids `cause`, its `else` requires it and applies the bounds. A later minor needs no edit.
+- `body_row_count` (integer, 0 to 2147483647) is required on an entry with `type` `table` and `cause` `unreadable`, and
+  forbidden elsewhere. The `if` in `$defs/dropped` requires both `type` and `cause` to be present, so an entry without
+  `cause` takes the `else` and is not also asked for a count. The value is the rows after the header rows, taken from
+  the merged grid for a rejoined table. It counts rows, not controls, and is not Docling's own row count, which includes
+  header rows. A table that failed to export (`export_failed`) has no `body_row_count`: no reliable grid exists.
+- **Bounds, from 1.7 only.** `reason` is `$defs/droppedReason`: 1 to 256 printable ASCII characters, not blank.
+  Its pattern, `^[ -~]*(?![\s\S])`, has a single repeat, because the validator runs patterns with `re.search` on
+  untrusted strings and two adjacent repeats backtrack quadratically. A warning code is at most 64 characters and
+  `structure.warnings` has at most 32 items. A dropped `page` is at most 2147483647 (`element.page` is unchanged).
+  `nonBlankString` is not changed, because other fields share it.
+- **No `uniqueItems` on warnings.** The validator's uniqueness check is quadratic on unsortable items and runs
+  even after `maxItems` has failed, on output of up to `max_extraction_length`. The parent rejects a repeated
+  code instead (see `docs/dev/architecture.md`, "Dropped entries").
+- **No `maxItems` on `dropped`.** The deployment's document limits (`max_pages`, `max_structured_nodes`,
+  `max_extraction_length`) bound it. A fixed number below those would make a valid conversion fail its own schema.
+- **The exception class name in an export-failure reason is optional.** The extractor includes `({name})` only
+  when the name fully matches `[A-Za-z_][A-Za-z0-9_]{0,63}`; otherwise the reason is `table could not be exported
+  to Markdown`. A valid conversion therefore never fails its own `reason` bound.
+- **A table dropped whole sets `mapping_rows_dropped`.** The width-mismatch branch of the document-mapping reader
+  sets the flag but does not mark the preceding heading unreadable, so a group whose only table was dropped whole
+  still fails the conversion with `group_without_children`. Only rows and lines dropped as unreadable exempt a
+  childless group. In mapping output the warning is present if and only if some entry has the cause `unreadable`
+  or `emptied`. The producer's specs hold this; the parent does not re-check it.
+- The log line the worker writes for each dropped entry includes `cause`.

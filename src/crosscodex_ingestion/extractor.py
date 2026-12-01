@@ -11,7 +11,7 @@ Extraction strategy (two-stage):
     Each element records the page it starts on,
     and the first TITLE item becomes the document title in metadata.
     Blank headings and tables that can't be exported are not emitted;
-    each is recorded in metadata["dropped"] with its page and the reason.
+    each is recorded in metadata["dropped"] with its page, its cause and the reason.
 
   Fallback — _parse_markdown() cascade (runs when primary finds no elements):
     Used for .txt files, scanned PDFs, and documents where Docling emits no

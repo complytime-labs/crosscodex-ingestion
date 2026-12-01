@@ -160,9 +160,12 @@ Rules:
   fails with `ERROR_CODE_INVALID_ARGUMENT`. It never falls back to the guesser. `drop` rules may match nothing.
 - A table row whose ID cell is empty or does not match the pattern, or that has no title or text, is not read.
   It is listed in `metadata.dropped` and adds the `mapping_rows_dropped` warning. A table whose headers match a
-  shape but whose width differs is not read either and is listed, unless another table shape reads that table;
-  a table seen only by shapes whose width differs makes that shape `table_rule_unmatched`. A group left with no
-  readable row is removed and listed, because the catalog cannot hold an empty group.
+  shape but whose width differs is not read either and is listed, with the number of rows it held
+  (`body_row_count`), and adds the same warning, unless another table shape reads that table; a table seen only by
+  shapes whose width differs makes that shape `table_rule_unmatched`. A group left with no readable row is removed
+  and listed, because the catalog cannot hold an empty group. A group left without children only by a table
+  dropped whole is not removed: the conversion fails (if its range also has an unreadable row or line, the group is
+  removed and listed).
 - The conversion also fails, listing the problems, for: a duplicate ID; an ID whose `id_prefix` parent does not
   exist; no ID containing the `id_prefix` separator; a group with no children and no unreadable row in its range;
   a node with children but no title; nesting deeper than the depth limit; a table shape that selects a table but
@@ -198,6 +201,24 @@ Errors from a mapping never quote document text: they give mapping paths and num
 - **Reporting a vulnerability:** [SECURITY.md](SECURITY.md)
 
 ## Upgrading
+
+### Schema 1.7: a cause on every dropped entry
+
+- **Strict validators need the 1.7 schema copy.** Every `metadata.dropped` entry now has a required `cause`, a
+  table a mapping dropped whole has `body_row_count`, and `reason`, warning codes and the dropped `page` have
+  bounds. Older schema copies reject a 1.7 output. 1.0 to 1.6 outputs still validate against the 1.7 copy; the
+  new rules apply from `schema_version` 1.7.
+- **`cause` is on every dropped entry.** It is one of eight values, five routine and three that mean content was
+  lost (`unreadable`, `export_failed`, `emptied`). Treat any cause that is not one of the five routine values as
+  a loss, so a cause added later is not missed.
+- **`mapping_rows_dropped` now also covers a table dropped whole.** A mapping that drops a table because its
+  column count differs now adds the warning, and the entry carries `body_row_count` (rows, not controls). The
+  conversion's success or failure does not change.
+- **The exception class name can be absent from an export-failure reason.** `table could not be exported to
+  Markdown (ValueError)` is `table could not be exported to Markdown` when the name is not a plain identifier.
+  Read `cause`, not `reason`.
+
+See [Output format](docs/usage/output-format.md#what-was-dropped).
 
 ### Schema 1.6: document mappings
 

@@ -154,10 +154,56 @@ IDs in its messages. Semantics are in the mapping schema's descriptions and the 
 - **Unreadable rows are dropped and reported**, not guessed. `dropped` entries from a mapping name selectors
   (`document.tables[0]`, `document.drop.sections[1]`), never document text. A group left childless only by
   unreadable rows is removed with a `heading` entry (crosscodex rejects empty groups); a childless group
-  without such drops is the `group_without_children` problem.
+  without such drops is the `group_without_children` problem. A table dropped whole (width mismatch) sets
+  `rows_dropped` but does not mark its heading unreadable, so it never prunes its group: a group whose only table
+  was dropped whole still fails, because losing a table of controls inside a successful conversion is the worse
+  outcome.
 - **Acceptance.** `task test:acceptance` runs the full-document comparison against the publishers' structured
   releases (downloads the ASVS PDF, which is not committed); the pinned expectations are in
   `tests/fixtures/layout/`.
+
+## Dropped entries
+
+Every drop site builds its entry with `dropped.dropped_entry(type, page, cause, reason)`; `dropped.py` imports only
+the standard library because the sandboxed worker imports it. `Cause` holds the eight values of the schema's
+`cause` enum, each site passes exactly one, and the schema requires it from 1.7. The loss partition is one
+rule: a cause that is not one of the five routine values. The schema description and
+`docs/usage/output-format.md` state it, so a later cause is a loss to every consumer until they learn it.
+
+- **Reasons are templates.** A reason names mapping paths, integers and, for an export failure, the exception
+  class name. `extractor.py` keeps the name only when it fully matches `[A-Za-z_][A-Za-z0-9_]{0,63}`, so a valid
+  conversion cannot fail the schema's 256-character ASCII bound for `reason`. Exception messages are never used,
+  because Docling's may quote cell text.
+- **`body_row_count`** is set only where a mapping drops a table whole: `len(cells)` minus the header rows of the
+  merged grid. Where an export failed there is no reliable grid, and where it exported nothing the grid has no
+  rows by construction.
+- **Bounds are gated to 1.7**, so stored 1.0 to 1.6 outputs still validate. `dropped` has no `maxItems`: a fixed
+  number would fail a valid large conversion, and the document limits already bound it.
+
+### What the parent does not trust the worker for
+
+The worker is a sandboxed subprocess. The schema bounds the shape of what it writes, and the parent adds three
+checks the schema cannot express. Each raises `OutputSchemaError` naming the rule and the location, never the
+value. The `schema_version` check (1) runs in `converter._stamp`, before schema validation, because the version
+selects which rules the schema applies. The two warning-code checks (2 and 3) are `worker._check_structure_warnings`;
+they run after schema validation, so the lists they walk are already at most 32 short strings, and before the
+dropped-entry log lines and the metrics.
+
+1. **The worker cannot set `schema_version`.** `converter._stamp` builds `{"schema_version": SCHEMA_VERSION,
+   **output}`, so a key in the worker's JSON would win, and output claiming `1.6` skips every 1.7 rule. `_stamp`
+   rejects the key, on the document path and the structured path.
+2. **A document conversion's `metadata.structure.warnings` holds only codes a document conversion emits.**
+   `DOCUMENT_STRUCTURE_WARNING_CODES` is `no_headings`, `table_rejoined` and `mapping_rows_dropped`, built from
+   the constants where each is emitted. It applies to every non-structured conversion, HTML included. Each code
+   becomes a Prometheus label value, and the schema's length bound alone would let a worker mint a new label on
+   every conversion. `CONVERSION_WARNING_CODES` (`html_profile_ambiguous`) stays separate so that
+   `conversion_warnings` cannot inject `no_headings` or `mapping_rows_dropped`.
+3. **No repeated warning code**, in `structure.warnings`, in `conversion_warnings`, or between the two after
+   they are folded together. The schema has no `uniqueItems`: the validator's check is quadratic on unsortable
+   items and runs even after `maxItems` fails. A repeat would also double a metric increment.
+
+The schema leaves warning codes open-ended for consumers. These checks narrow only what this service's worker may
+assert; the parent and worker ship together, so a code added later is added to the set in the same change.
 
 ## Layout repair
 
@@ -188,8 +234,9 @@ Why these choices:
   folding). Docling sometimes reads a repeated header differently on a later page, and those splits
   stay split; see `tests/fixtures/layout/PROVENANCE.md` for the measured cases. An unjoined table's
   `content` stays byte-identical to Docling's Markdown, so only joined tables change.
-- **No document text in diagnostics.** A `dropped` reason holds only integers. `render_chain` raises a
-  `RuntimeError` naming pages and the exception type, with the cause suppressed, since Docling's messages may
+- **No document text in diagnostics.** A `dropped` reason holds only integers, except an export failure's reason, which
+  may end in the exception class name, kept only when it is a bounded identifier (see "Dropped entries"). `render_chain`
+  raises a `RuntimeError` naming pages and the exception type, with the cause suppressed, since Docling's messages may
   quote cell text.
 - **Frozen constants.** `FURNITURE_MIN_PAGES = 3`, `FURNITURE_MARGIN = 0.10` and `FURNITURE_MAX_CHARS = 100`
   are not configuration, like the structurer's other choices, so a service version reproduces a result.
