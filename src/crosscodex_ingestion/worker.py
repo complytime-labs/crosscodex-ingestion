@@ -26,6 +26,7 @@ from crosscodex_ingestion.attestation import AttestationManager
 from crosscodex_ingestion.audit import AuditPublisher, AuditUnavailableError
 from crosscodex_ingestion.config import IngestionSettings
 from crosscodex_ingestion.converter import (
+    MAPPING_ROWS_DROPPED_WARNING,
     ConversionError,
     ConversionTimeout,
     DocumentLimitError,
@@ -43,7 +44,7 @@ from crosscodex_ingestion.metrics import (
 )
 from crosscodex_ingestion.nats_connection import NATS_UNAVAILABLE_MESSAGE, NatsUnavailableError
 from crosscodex_ingestion.output_schema import SCHEMA_VERSION, OutputSchemaError, Violation, validate_output
-from crosscodex_ingestion.quality import measure_structure
+from crosscodex_ingestion.quality import NO_HEADINGS_WARNING, TABLE_REJOINED_WARNING, measure_structure
 from crosscodex_ingestion.security import (
     STRUCTURED_FORMATS,
     confirm_structured_format,
@@ -92,6 +93,11 @@ class MappingSkewError(Exception):
 # Codes the converter may report in conversion_warnings. The converter subprocess is untrusted and the code becomes
 # a Prometheus label, so anything else is rejected rather than counted.
 CONVERSION_WARNING_CODES = frozenset({"html_profile_ambiguous"})
+# Codes a document conversion's worker may report in metadata.structure.warnings: what its emitters produce. Separate
+# from CONVERSION_WARNING_CODES so neither list can carry the other's codes.
+DOCUMENT_STRUCTURE_WARNING_CODES = frozenset(
+    {NO_HEADINGS_WARNING, TABLE_REJOINED_WARNING, MAPPING_ROWS_DROPPED_WARNING}
+)
 
 
 def _check_conversion_warnings(warnings: object) -> None:
@@ -103,6 +109,29 @@ def _check_conversion_warnings(warnings: object) -> None:
         for index, code in enumerate(warnings)
         if not (isinstance(code, str) and code in CONVERSION_WARNING_CODES)
     ]
+    if violations:
+        raise OutputSchemaError(violations)
+
+
+def _check_structure_warnings(structure_warnings: list[str], conversion_warnings: list[str], measured: bool) -> None:
+    """Raise OutputSchemaError unless the warnings about to be folded are known and unrepeated; values are not quoted.
+
+    *structure_warnings* come from the worker unless *measured* (the parent computed them), in which case only
+    repeats can occur. Both lists are already known to hold short strings.
+    """
+    violations = []
+    seen: set[str] = set()
+    for index, code in enumerate(structure_warnings):
+        location = f"metadata.structure.warnings[{index}]"
+        if not measured and code not in DOCUMENT_STRUCTURE_WARNING_CODES:
+            violations.append(Violation(location, "is not a known document warning code"))
+        if code in seen:
+            violations.append(Violation(location, "repeats an earlier warning code"))
+        seen.add(code)
+    for index, code in enumerate(conversion_warnings):
+        if code in seen:
+            violations.append(Violation(f"conversion_warnings[{index}]", "repeats an earlier warning code"))
+        seen.add(code)
     if violations:
         raise OutputSchemaError(violations)
 
@@ -442,13 +471,15 @@ async def run_conversion(
             if "structure" not in conversion_result["metadata"]:
                 raise OutputSchemaError([Violation("metadata.structure", "is required on a document conversion")])
             structure = conversion_result["metadata"]["structure"]
+        _check_structure_warnings(structure["warnings"], conversion_warnings, measured=bool(structured_mapping))
         structure["warnings"].extend(conversion_warnings)
         for dropped in conversion_result["metadata"]["dropped"]:
             logger.warning(
-                "Document %s: dropped a %s on page %s: %s",
+                "Document %s: dropped a %s on page %s (%s): %s",
                 document_id,
                 dropped["type"],
                 dropped["page"],
+                dropped["cause"],
                 dropped["reason"],
             )
         for code in structure["warnings"]:

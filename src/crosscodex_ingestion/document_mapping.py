@@ -409,7 +409,7 @@ class _Reader:
             return
         if mismatched is not None:
             # Not mark_unreadable(): that would let prune remove a group whose only table was dropped,
-            # turning today's group_without_children failure into a success.
+            # turning a group_without_children failure into a success.
             self.rows_dropped = True
             self.dropped.append(
                 dropped_entry(

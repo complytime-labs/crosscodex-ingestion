@@ -24,7 +24,7 @@ from crosscodex_ingestion.converter import (
 from crosscodex_ingestion.html_profile import load_html_profiles
 from crosscodex_ingestion.mapping import Mapping, MappingRegistry, load_registry
 from crosscodex_ingestion.nats_connection import NATS_UNAVAILABLE_MESSAGE
-from crosscodex_ingestion.output_schema import SCHEMA_VERSION, validate_output
+from crosscodex_ingestion.output_schema import SCHEMA_VERSION, OutputSchemaError, validate_output
 from crosscodex_ingestion.quality import measure_structure
 from crosscodex_ingestion.state import DocumentRecord, MemoryStateBackend
 from crosscodex_ingestion.storage import FilesystemStorage
@@ -34,6 +34,7 @@ from crosscodex_ingestion.worker import (
     ERROR_CODE_UNAVAILABLE,
     JOB_STATUS_FAILED,
     SHUTDOWN_ERROR,
+    _check_structure_warnings,
     record_failure,
     run_conversion,
 )
@@ -1214,7 +1215,9 @@ async def test_result_missing_elements_fails_as_invalid_output(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bad", [["Bad Code"], [3], ["ok\n"], "no_headings", ["made_up_code"]])
+@pytest.mark.parametrize(
+    "bad", [["Bad Code"], [3], ["ok\n"], "no_headings", ["made_up_code"], ["no_headings"], ["mapping_rows_dropped"]]
+)
 async def test_malformed_conversion_warnings_fail_as_invalid_output(
     bad, settings, state_backend, storage_backend, audit_publisher, tmp_path
 ):
@@ -1229,6 +1232,171 @@ async def test_malformed_conversion_warnings_fail_as_invalid_output(
     assert record.error["code"] == 6
     assert record.error["details"]["location"].startswith("conversion_warnings")
     assert not list((tmp_path / "storage").rglob("*"))
+
+
+async def _run_html_conversion(settings, state_backend, storage_backend, audit_publisher):
+    """Submit a PENDING record and run the pipeline for an HTML document given as bytes."""
+    await state_backend.create(DocumentRecord(document_id="doc-h", tenant_id="tenant-h", status=1, metadata={}))
+    await run_conversion(
+        document_id="doc-h",
+        tenant_id="tenant-h",
+        content=b"<!DOCTYPE html><html><body><p>x</p></body></html>",
+        source_uri=None,
+        metadata={},
+        settings=settings,
+        state=state_backend,
+        storage=storage_backend,
+        attestation=None,
+        audit=audit_publisher,
+        mappings=REGISTRY,
+        html_profiles=PROFILES,
+    )
+
+
+def _document_output(fmt, structure_warnings, conversion_warnings=()):
+    output = conforming_output()
+    output["metadata"]["detected_format"] = fmt
+    output["metadata"]["structure"]["warnings"] = list(structure_warnings)
+    if conversion_warnings:
+        output["conversion_warnings"] = list(conversion_warnings)
+    return output
+
+
+async def _convert_document_output(fmt, output, settings, state_backend, storage_backend, audit_publisher):
+    runner = _run_html_conversion if fmt == "html" else _run_pdf_conversion
+    with patch("crosscodex_ingestion.worker.convert_document", return_value=output):
+        await runner(settings, state_backend, storage_backend, audit_publisher)
+    tenant, document = ("tenant-h", "doc-h") if fmt == "html" else ("tenant-t", "doc-t")
+    return await state_backend.get(tenant, document)
+
+
+ALL_WARNING_CODES = ["no_headings", "table_rejoined", "mapping_rows_dropped", "html_profile_ambiguous", "made_up_code"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fmt", "structure_warnings", "conversion_warnings", "location", "rule"),
+    [
+        ("pdf", ["made_up_code"], [], "metadata.structure.warnings[0]", "is not a known document warning code"),
+        ("html", ["made_up_code"], [], "metadata.structure.warnings[0]", "is not a known document warning code"),
+        ("pdf", ["no_headings", "made_up_code"], [], "metadata.structure.warnings[1]", "is not a known document"),
+        ("pdf", ["table_rejoined", "table_rejoined"], [], "metadata.structure.warnings[1]", "repeats an earlier"),
+        ("html", [], ["html_profile_ambiguous"] * 2, "conversion_warnings[1]", "repeats an earlier"),
+        pytest.param(
+            "html",
+            ["html_profile_ambiguous"],
+            ["html_profile_ambiguous"],
+            "metadata.structure.warnings[0]",
+            "is not a known document warning code",
+            id="allow-list-fires-before-the-cross-list-repeat-rule",
+        ),
+    ],
+)
+async def test_untrusted_warning_codes_fail_as_invalid_output_before_anything_is_counted(
+    fmt,
+    structure_warnings,
+    conversion_warnings,
+    location,
+    rule,
+    settings,
+    state_backend,
+    storage_backend,
+    audit_publisher,
+    tmp_path,
+    caplog,
+):
+    output = _document_output(fmt, structure_warnings, conversion_warnings)
+    before = {code: _structure_warning_count(fmt, code) for code in ALL_WARNING_CODES}
+
+    with caplog.at_level("DEBUG"):
+        record = await _convert_document_output(fmt, output, settings, state_backend, storage_backend, audit_publisher)
+
+    assert record.status == JOB_STATUS_FAILED
+    assert record.error["code"] == 6
+    assert record.error["details"]["location"] == location
+    assert location in record.error["message"]
+    assert rule in record.error["message"]
+    assert "made_up_code" not in json.dumps(record.error)
+    assert "made_up_code" not in caplog.text
+    assert {code: _structure_warning_count(fmt, code) for code in ALL_WARNING_CODES} == before
+    assert not list((tmp_path / "storage").rglob("*"))
+
+
+def test_a_conversion_warning_repeating_a_structure_warning_is_rejected_without_quoting_it():
+    # Unreachable through run_conversion (the allow-lists are disjoint, so they fire first); tested directly.
+    with pytest.raises(OutputSchemaError) as raised:
+        _check_structure_warnings(["html_profile_ambiguous"], ["html_profile_ambiguous"], measured=True)
+
+    [violation] = raised.value.violations
+    assert violation.location == "conversion_warnings[0]"
+    assert "repeats an earlier warning code" in violation.reason
+    assert "html_profile_ambiguous" not in str(raised.value)
+
+
+HOSTILE_REASONS = [("inner newline", "bad\nSECRETREASON"), ("over the length bound", "\u00e9" * 300)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", [reason for _, reason in HOSTILE_REASONS], ids=[name for name, _ in HOSTILE_REASONS])
+async def test_a_hostile_dropped_reason_fails_without_being_quoted_or_logged(
+    reason, settings, state_backend, storage_backend, audit_publisher, tmp_path, caplog
+):
+    output = conforming_output()
+    output["metadata"]["dropped"] = [{"type": "table", "page": 4, "reason": reason, "cause": "export_failed"}]
+
+    with caplog.at_level("DEBUG"), patch("crosscodex_ingestion.worker.convert_document", return_value=output):
+        await _run_pdf_conversion(settings, state_backend, storage_backend, audit_publisher)
+
+    record = await state_backend.get("tenant-t", "doc-t")
+    assert record.status == JOB_STATUS_FAILED
+    assert record.error["code"] == 6
+    assert record.error["details"]["location"].startswith("metadata.dropped[0]")
+    for surface in (record.error["message"], json.dumps(record.error), caplog.text):
+        assert "SECRETREASON" not in surface
+        assert "\u00e9\u00e9" not in surface
+    assert not list((tmp_path / "storage").rglob("*"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fmt", "structure_warnings", "conversion_warnings"),
+    [
+        ("pdf", ["no_headings"], []),
+        ("pdf", ["table_rejoined"], []),
+        ("pdf", ["mapping_rows_dropped"], []),
+        ("html", ["no_headings", "table_rejoined", "mapping_rows_dropped"], []),
+        ("html", [], ["html_profile_ambiguous"]),
+        ("pdf", ["table_rejoined"], ["html_profile_ambiguous"]),
+    ],
+)
+async def test_each_allowed_document_warning_code_is_stored_and_counted(
+    fmt, structure_warnings, conversion_warnings, settings, state_backend, storage_backend, audit_publisher
+):
+    output = _document_output(fmt, structure_warnings, conversion_warnings)
+    expected = [*structure_warnings, *conversion_warnings]
+    before = {code: _structure_warning_count(fmt, code) for code in expected}
+
+    record = await _convert_document_output(fmt, output, settings, state_backend, storage_backend, audit_publisher)
+
+    assert record.status == 3
+    stored = json.loads(Path(record.structured_json_uri.removeprefix("file://")).read_text())
+    assert stored["metadata"]["structure"]["warnings"] == expected
+    assert {code: _structure_warning_count(fmt, code) for code in expected} == {c: n + 1 for c, n in before.items()}
+
+
+@pytest.mark.asyncio
+async def test_the_dropped_log_line_names_the_cause(settings, state_backend, storage_backend, audit_publisher, caplog):
+    output = conforming_output()
+    output["metadata"]["dropped"] = [
+        {"type": "table", "page": 4, "reason": "table exported no content", "cause": "export_failed"}
+    ]
+
+    with caplog.at_level("WARNING"):
+        await _convert_document_output("pdf", output, settings, state_backend, storage_backend, audit_publisher)
+
+    messages = [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and "dropped" in r.getMessage()]
+    assert len(messages) == 1
+    assert "export_failed" in messages[0]
 
 
 ASVS_JSON = b'{"Requirements": [{"Shortcode": "V1", "Description": "Verify."}]}'
