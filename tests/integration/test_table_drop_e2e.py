@@ -35,5 +35,10 @@ def test_failing_table_serializer_is_recorded_as_a_drop(monkeypatch):
 
     assert [e["content"] for e in result.elements] == ["Controls", "After the table."]
     assert result.metadata["dropped"] == [
-        {"type": "table", "page": None, "reason": "table could not be exported to Markdown (ValueError)"}
+        {
+            "type": "table",
+            "page": None,
+            "reason": "table could not be exported to Markdown (ValueError)",
+            "cause": "export_failed",
+        }
     ]

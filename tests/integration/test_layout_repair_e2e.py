@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from crosscodex_ingestion.output_schema import SCHEMA_VERSION
 from crosscodex_ingestion.proto.crosscodex.v1 import common_pb2, ingestion_pb2, ingestion_pb2_grpc
 from tests.fixtures.layout.expectations import CASES, DROPPED, TABLE_COUNT, TABLE_REJOIN_COUNT, WARNINGS
 
@@ -58,7 +59,7 @@ async def test_excerpt_converts_to_the_pinned_layout_repair_results(grpc_server_
     _server, channel = grpc_server_and_channel
     output = await _convert(channel, case)
 
-    assert output["schema_version"] == "1.6"
+    assert output["schema_version"] == SCHEMA_VERSION
     assert output["metadata"]["dropped"] == DROPPED[case], DRIFT
     structure = output["metadata"]["structure"]
     if case in TABLE_COUNT:  # pinned for the cases whose table count the fixtures record

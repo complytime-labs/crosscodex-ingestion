@@ -1026,7 +1026,9 @@ async def test_dropped_content_is_logged_and_kept_in_the_stored_output(
     settings, state_backend, storage_backend, audit_publisher, caplog
 ):
     output = conforming_output()
-    output["metadata"]["dropped"] = [{"type": "table", "page": 4, "reason": "table exported no content"}]
+    output["metadata"]["dropped"] = [
+        {"type": "table", "page": 4, "reason": "table exported no content", "cause": "export_failed"}
+    ]
 
     with (
         patch("crosscodex_ingestion.worker.convert_document", return_value=output),

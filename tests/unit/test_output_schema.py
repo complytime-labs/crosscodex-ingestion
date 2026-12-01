@@ -1,6 +1,7 @@
 """Unit tests for the structured output schema and its validation."""
 
 import json
+import re
 from importlib.resources import files
 
 import pytest
@@ -10,6 +11,7 @@ from crosscodex_ingestion.output_schema import SCHEMA_VERSION, OutputSchemaError
 from crosscodex_ingestion.quality import measure_structure
 from crosscodex_ingestion.structured import TreeNode, emit_elements
 from tests.unit.output_samples import conforming_output, document_output, structured_output
+from tests.unit.redos_helpers import assert_linear_in_child, measure_factors
 
 
 def _violation(output: dict) -> OutputSchemaError:
@@ -19,12 +21,16 @@ def _violation(output: dict) -> OutputSchemaError:
 
 
 def _at_version(output: dict, version: str) -> dict:
-    """*output* declared as *version*, without the metadata fields added after it:
-    structure_method (1.4) and structure.table_rejoin_count (1.5)."""
+    """*output* declared as *version*, without the fields added after it: structure_method (1.4),
+    structure.table_rejoin_count (1.5), and the cause and body_row_count of dropped entries (1.7)."""
     output["schema_version"] = version
-    if version not in ("1.5", "1.6"):
+    if version != "1.7":
+        for entry in output["metadata"]["dropped"]:
+            entry.pop("cause", None)
+            entry.pop("body_row_count", None)
+    if version not in ("1.5", "1.6", "1.7"):
         output["metadata"].get("structure", {}).pop("table_rejoin_count", None)
-    if version not in ("1.4", "1.5", "1.6"):
+    if version not in ("1.4", "1.5", "1.6", "1.7"):
         output["metadata"].pop("structure_method")
     return output
 
@@ -87,7 +93,9 @@ class TestConformingOutput:
             },
         ]
         output["metadata"]["element_count"] = 5
-        output["metadata"]["dropped"] = [{"type": "table", "page": 3, "reason": "table export failed (ValueError)"}]
+        output["metadata"]["dropped"] = [
+            {"type": "table", "page": 3, "reason": "table export failed (ValueError)", "cause": "export_failed"}
+        ]
 
         validate_output(output)
 
@@ -160,7 +168,7 @@ class TestSchemaViolations:
 
     def test_dropped_entry_needs_a_reason(self):
         output = conforming_output()
-        output["metadata"]["dropped"] = [{"type": "table", "page": 3, "reason": " "}]
+        output["metadata"]["dropped"] = [{"type": "table", "page": 3, "reason": " ", "cause": "export_failed"}]
 
         assert "metadata.dropped[0].reason" in str(_violation(output))
 
@@ -263,8 +271,8 @@ class TestReferenceViolations:
 class TestStructuredSourceFields:
     """Schema 1.1 adds source ids, titles, properties and metadata.source, all optional."""
 
-    def test_this_service_emits_1_6(self):
-        assert SCHEMA_VERSION == "1.6"
+    def test_this_service_emits_1_7(self):
+        assert SCHEMA_VERSION == "1.7"
 
     def test_structured_output_passes(self):
         validate_output(structured_output())
@@ -495,7 +503,7 @@ class TestSchema15:
     @pytest.mark.parametrize("dropped_type", ["row", "furniture", "paragraph"])
     def test_v15_accepts_new_dropped_types(self, dropped_type):
         output = conforming_output()
-        output["metadata"]["dropped"] = [{"type": dropped_type, "page": 2, "reason": "removed"}]
+        output["metadata"]["dropped"] = [{"type": dropped_type, "page": 2, "reason": "removed", "cause": "empty"}]
 
         validate_output(output)
 
@@ -555,12 +563,14 @@ class TestSchema16:
 
     def test_v16_document_output_with_a_section_drop_validates(self):
         output = document_output()
-        output["metadata"]["dropped"] = [{"type": "section", "page": 3, "reason": "no child element with an id"}]
+        output["metadata"]["dropped"] = [
+            {"type": "section", "page": 3, "reason": "no child element with an id", "cause": "declared_drop"}
+        ]
 
         validate_output(output)
 
     def test_document_output_is_at_the_current_version(self):
-        assert document_output()["schema_version"] == SCHEMA_VERSION == "1.6"
+        assert document_output()["schema_version"] == SCHEMA_VERSION == "1.7"
 
     def test_v15_rejects_a_document_source(self):
         output = document_output()
@@ -641,6 +651,194 @@ class TestSchema16:
         output["metadata"]["html_profile"] = {"id": "p", "sha256": "b" * 64}
 
         validate_output(output)
+
+
+CAUSES = (
+    "rejoin_header",
+    "page_furniture",
+    "declared_drop",
+    "empty",
+    "too_short",
+    "unreadable",
+    "export_failed",
+    "emptied",
+)
+INT32_MAX = 2147483647
+
+
+def _with_dropped(*entries: dict) -> dict:
+    """A conforming output (at the current version) whose dropped list is *entries*."""
+    output = conforming_output()
+    output["metadata"]["dropped"] = list(entries)
+    return output
+
+
+def _entry(type_: str = "heading", cause: str = "empty", **fields) -> dict:
+    return {"type": type_, "page": 1, "reason": "removed", "cause": cause, **fields}
+
+
+def _reason_pattern() -> str:
+    schema = json.loads(files("crosscodex_ingestion").joinpath("schemas/structured-output-v1.json").read_text())
+    return schema["$defs"]["droppedReason"]["pattern"]
+
+
+def _reason_factors(queue) -> None:
+    pattern = re.compile(_reason_pattern())
+    queue.put(measure_factors(pattern.search, {"spaces-then-newline": lambda n: " " * (2 * n - 1) + "\n"}))
+
+
+class TestSchema17:
+    """Schema 1.7 adds dropped cause and body_row_count, and bounds on reason, page and warnings."""
+
+    @pytest.mark.parametrize("cause", CAUSES)
+    def test_each_cause_is_accepted(self, cause):
+        entry = _entry("table", cause, body_row_count=4) if cause == "unreadable" else _entry(cause=cause)
+
+        validate_output(_with_dropped(entry))
+
+    def test_an_unreadable_table_with_a_row_count_is_accepted(self):
+        validate_output(
+            _with_dropped(
+                {"type": "table", "page": None, "reason": "width mismatch", "cause": "unreadable", "body_row_count": 31}
+            )
+        )
+
+    @pytest.mark.parametrize("count", [0, INT32_MAX])
+    def test_body_row_count_accepts_its_bounds(self, count):
+        validate_output(_with_dropped(_entry("table", "unreadable", body_row_count=count)))
+
+    @pytest.mark.parametrize(
+        "reason", ["x" * 256, " a ", "~" * 256, " " * 255 + "a"], ids=["256-chars", "padded", "tilde-256", "last-char"]
+    )
+    def test_reason_accepts_printable_ascii_up_to_256(self, reason):
+        validate_output(_with_dropped(_entry(reason=reason)))
+
+    def test_warning_code_of_64_characters_and_32_distinct_codes_are_accepted(self):
+        output = conforming_output()
+        output["metadata"]["structure"]["warnings"] = ["a" * 64] + [f"w{i}" for i in range(31)]
+
+        validate_output(output)
+
+    def test_page_accepts_the_int32_maximum(self):
+        validate_output(_with_dropped(_entry(page=INT32_MAX)))
+
+    def test_a_dropped_entry_without_cause_is_rejected(self):
+        output = _with_dropped(_entry())
+        del output["metadata"]["dropped"][0]["cause"]
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0]"
+
+    def test_an_unknown_cause_is_rejected(self):
+        assert _violation(_with_dropped(_entry(cause="other"))).violations[0].location == "metadata.dropped[0].cause"
+
+    def test_an_unreadable_table_without_a_row_count_is_rejected(self):
+        output = _with_dropped(_entry("table", "unreadable"))
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0]"
+
+    @pytest.mark.parametrize(
+        "entry",
+        [_entry("table", "export_failed"), _entry("row", "unreadable"), _entry("heading", "emptied")],
+        ids=["table-export_failed", "row-unreadable", "heading-emptied"],
+    )
+    def test_a_row_count_on_any_other_entry_is_rejected(self, entry):
+        output = _with_dropped({**entry, "body_row_count": 3})
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0].body_row_count"
+
+    @pytest.mark.parametrize("count", [-1, INT32_MAX + 1, 1.5, "3"], ids=["negative", "over-int32", "float", "string"])
+    def test_a_bad_row_count_is_rejected(self, count):
+        output = _with_dropped(_entry("table", "unreadable", body_row_count=count))
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0].body_row_count"
+
+    @pytest.mark.parametrize(
+        "reason",
+        ["   ", "x" * 257, "a\x7fb", "a\tb", "caf\u00e9", "a\nb", "ab\n"],
+        ids=["blank", "257-chars", "del", "tab", "non-ascii", "inner-newline", "trailing-newline"],
+    )
+    def test_a_bad_reason_is_rejected(self, reason):
+        output = _with_dropped(_entry(reason=reason))
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0].reason"
+
+    def test_a_page_over_the_int32_maximum_is_rejected(self):
+        output = _with_dropped(_entry(page=INT32_MAX + 1))
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0].page"
+
+    @pytest.mark.parametrize(
+        ("warnings", "location"),
+        [
+            (["a" * 65], "metadata.structure.warnings[0]"),
+            ([f"w{i}" for i in range(33)], "metadata.structure.warnings"),
+        ],
+        ids=["65-char-code", "33-codes"],
+    )
+    def test_oversized_warnings_are_rejected(self, warnings, location):
+        output = conforming_output()
+        output["metadata"]["structure"]["warnings"] = warnings
+
+        assert _violation(output).violations[0].location == location
+
+    def test_v16_rejects_a_cause(self):
+        output = _at_version(conforming_output(), "1.6")
+        output["metadata"]["dropped"] = [{"type": "heading", "page": 1, "reason": "removed", "cause": "empty"}]
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0].cause"
+
+    def test_v16_rejects_a_row_count(self):
+        output = _at_version(conforming_output(), "1.6")
+        output["metadata"]["dropped"] = [{"type": "table", "page": 1, "reason": "removed", "body_row_count": 3}]
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0].body_row_count"
+
+    def test_v16_keeps_its_unbounded_reason_warnings_and_causeless_entries(self):
+        output = _at_version(conforming_output(), "1.6")
+        output["metadata"]["dropped"] = [{"type": "heading", "page": 1, "reason": "caf\u00e9" * 500}]
+        output["metadata"]["structure"]["warnings"] = [f"w{i % 20}" for i in range(40)]
+
+        validate_output(output)
+
+    def test_v17_still_requires_structure_method(self):
+        output = conforming_output()
+        del output["metadata"]["structure_method"]
+
+        assert _violation(output).violations[0].location == "metadata"
+
+    def test_v17_still_requires_table_rejoin_count(self):
+        output = conforming_output()
+        del output["metadata"]["structure"]["table_rejoin_count"]
+
+        assert _violation(output).violations[0].location == "metadata.structure"
+
+    def test_every_constraint_node_added_for_1_7_states_its_rule(self):
+        schema = json.loads(files("crosscodex_ingestion").joinpath("schemas/structured-output-v1.json").read_text())
+        defs = schema["$defs"]
+        gate = next(item for item in schema["allOf"] if "Since 1.7" in item.get("description", ""))
+        bounds = gate["else"]["properties"]["metadata"]["properties"]
+        nodes = {
+            "gate": gate,
+            "gate.then.cause": gate["then"]["properties"]["metadata"]["properties"]["dropped"]["items"]["properties"][
+                "cause"
+            ],
+            "gate.else.dropped": bounds["dropped"]["items"],
+            "gate.else.reason": bounds["dropped"]["items"]["properties"]["reason"],
+            "gate.else.page": bounds["dropped"]["items"]["properties"]["page"],
+            "gate.else.warnings": bounds["structure"]["properties"]["warnings"],
+            "gate.else.warning_code": bounds["structure"]["properties"]["warnings"]["items"],
+            "droppedReason": defs["droppedReason"],
+            "dropped.then": defs["dropped"]["then"],
+            "cause": defs["dropped"]["properties"]["cause"],
+            "body_row_count": defs["dropped"]["properties"]["body_row_count"],
+            "dropped.else": defs["dropped"]["else"]["properties"]["body_row_count"],
+        }
+
+        missing = [name for name, node in nodes.items() if not node.get("description")]
+        assert not missing
+
+    def test_the_reason_pattern_is_linear_on_spaces_before_a_newline(self):
+        assert_linear_in_child(_reason_factors, (), "droppedReason pattern")
 
 
 def _tree_output(roots: list[TreeNode]) -> dict:

@@ -345,7 +345,7 @@ def run_document_mapping(
     verified the hash). On success it completes the extractor's *metadata*: element_count,
     structure_method "mapping", the document source record, the mapping's dropped entries after the
     extractor's, and *layout_structure* (measured on the layout) with mapping_rows_dropped appended
-    when a table row was not read.
+    when a row, a line, a table or a group was not read.
 
     On a mapping problem or limit it writes *error_path* (codes, selectors and integers only) and
     exits DOCUMENT_MAPPING_EXIT_CODE. Any other exception, a pattern that no longer compiles

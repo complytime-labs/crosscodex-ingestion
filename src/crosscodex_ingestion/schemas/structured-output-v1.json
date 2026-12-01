@@ -9,7 +9,7 @@
   "properties": {
     "schema_version": {
       "description": "MAJOR.MINOR version the output conforms to. This file validates every released 1.x: minors add fields that only their own version requires.",
-      "enum": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]
+      "enum": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"]
     },
     "elements": {
       "description": "Document content in reading order.",
@@ -20,7 +20,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "schema_version": { "enum": ["1.4", "1.5", "1.6"] } } },
+      "if": { "properties": { "schema_version": { "enum": ["1.4", "1.5", "1.6", "1.7"] } } },
       "then": { "properties": { "metadata": { "required": ["structure_method"] } } }
     },
     {
@@ -51,7 +51,7 @@
     },
     {
       "description": "Since 1.5. metadata.structure carries table_rejoin_count.",
-      "if": { "properties": { "schema_version": { "enum": ["1.5", "1.6"] } } },
+      "if": { "properties": { "schema_version": { "enum": ["1.5", "1.6", "1.7"] } } },
       "then": { "properties": { "metadata": { "properties": { "structure": { "required": ["table_rejoin_count"] } } } } }
     },
     {
@@ -69,6 +69,53 @@
           }
         }
       }
+    },
+    {
+      "description": "Since 1.7. A dropped entry carries cause, and dropped reason and page, structure.warnings and its codes are bounded; none of this is allowed or enforced below 1.7.",
+      "if": { "properties": { "schema_version": { "enum": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"] } } },
+      "then": {
+        "properties": {
+          "metadata": {
+            "properties": {
+              "dropped": {
+                "items": {
+                  "properties": { "cause": { "description": "Not allowed below schema_version 1.7.", "not": {} } }
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "metadata": {
+            "properties": {
+              "dropped": {
+                "items": {
+                  "description": "From 1.7 a dropped entry has cause, a reason of 1 to 256 printable ASCII characters and a page of at most 2147483647.",
+                  "required": ["cause"],
+                  "properties": {
+                    "reason": {
+                      "description": "From 1.7, 1 to 256 printable ASCII characters (U+0020 to U+007E) with a non-whitespace one.",
+                      "$ref": "#/$defs/droppedReason"
+                    },
+                    "page": { "description": "From 1.7, at most 2147483647.", "maximum": 2147483647 }
+                  }
+                }
+              },
+              "structure": {
+                "properties": {
+                  "warnings": {
+                    "description": "From 1.7, at most 32 codes.",
+                    "maxItems": 32,
+                    "items": { "description": "From 1.7, a code of at most 64 characters.", "maxLength": 64 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -82,6 +129,14 @@
       "description": "Must contain at least one non-whitespace character.",
       "type": "string",
       "pattern": "\\S"
+    },
+    "droppedReason": {
+      "$comment": "One repeat only: [ -~]* followed by the end anchor is linear, where (?:[ -~]*)* style nesting would backtrack catastrophically. (?![\\s\\S]) anchors the end of the string; '$' would also accept a trailing newline in Python.",
+      "description": "1 to 256 printable ASCII characters (U+0020 to U+007E), at least one of them not whitespace. Controls, tabs, newlines and non-ASCII characters are rejected.",
+      "$ref": "#/$defs/nonBlankString",
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[ -~]*(?![\\s\\S])"
     },
     "page": {
       "description": "1-based page the item starts on; null when the format has no pages or Docling recorded none.",
@@ -178,8 +233,24 @@
           "enum": ["heading", "table", "row", "furniture", "paragraph", "section"]
         },
         "page": { "$ref": "#/$defs/page" },
-        "reason": { "$ref": "#/$defs/nonBlankString" }
-      }
+        "reason": { "$ref": "#/$defs/nonBlankString" },
+        "cause": {
+          "description": "Since 1.7, and required from it. Why the content was dropped. unreadable, export_failed and emptied mean content was lost; the other five are routine removals.",
+          "enum": ["rejoin_header", "page_furniture", "declared_drop", "empty", "too_short", "unreadable", "export_failed", "emptied"]
+        },
+        "body_row_count": {
+          "description": "Since 1.7. Body rows of a table dropped as unreadable, not controls; the header row is not counted. Only a table entry with cause unreadable has it, and it must.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      },
+      "if": { "required": ["type", "cause"], "properties": { "type": { "const": "table" }, "cause": { "const": "unreadable" } } },
+      "then": {
+        "description": "A table entry with cause unreadable states how many body rows it had.",
+        "required": ["body_row_count"]
+      },
+      "else": { "properties": { "body_row_count": { "description": "Only a table entry with cause unreadable has body_row_count.", "not": {} } } }
     },
     "metadata": {
       "type": "object",
@@ -202,7 +273,11 @@
           "type": "number",
           "minimum": 0
         },
-        "dropped": { "type": "array", "items": { "$ref": "#/$defs/dropped" } },
+        "dropped": {
+          "description": "Bounded by the document limits, not by a maxItems.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/dropped" }
+        },
         "source": {
           "$comment": "Selected by kind rather than oneOf so a violation is reported at the field that broke, not at source.",
           "if": { "required": ["kind"], "properties": { "kind": { "const": "document" } } },
@@ -298,7 +373,7 @@
           "minimum": 0
         },
         "warnings": {
-          "description": "Machine-readable codes for suspect structure. Open-ended by design: a new code is not a schema change.",
+          "description": "Machine-readable codes for suspect structure. Open-ended by design: a new code is not a schema change. Since 1.7 at most 32 codes of at most 64 characters each.",
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(?![\\s\\S])" }
         }

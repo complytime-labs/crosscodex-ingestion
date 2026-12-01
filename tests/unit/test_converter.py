@@ -1706,6 +1706,18 @@ class TestRunDocumentMapping:
         assert metadata["structure"]["warnings"] == []
         assert metadata["dropped"] == []
 
+    def test_a_table_dropped_whole_appends_the_warning_after_the_extractors(self, tmp_path):
+        wide_rows = [["#", "Description", "Level", "Extra"], ["1.1.2", "z", "1", "e"]]
+        wide = _element("table", "| table |", 5, cells=wide_rows, header_rows=1, row_pages=[5, 5])
+        head, line = _readable_layout()[:2], _readable_layout()[-1]
+        layout = [*head, _asvs_table(["1.1.1", "Verify x.", "1"]), _x_table(["X1", "Extra."]), wide, line]
+        metadata = {"dropped": []}
+
+        run_document_mapping(layout, metadata, _structure(["table_rejoined"]), _job(), tmp_path / ERROR_FILE_NAME)
+
+        assert [(d["type"], d["cause"]) for d in metadata["dropped"]] == [("table", "unreadable")]
+        assert metadata["structure"]["warnings"] == ["table_rejoined", "mapping_rows_dropped"]
+
     def test_catalog_version_is_null_without_a_version(self, tmp_path):
         document = {k: v for k, v in DOCUMENT_MAPPING.items() if k != "version"}
         metadata = {"dropped": []}
