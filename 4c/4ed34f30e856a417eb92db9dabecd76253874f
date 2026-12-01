@@ -1,0 +1,21 @@
+README.md
+  s_b5fc7429c0f84b::t_6c39611db0bd17 105,220
+docs/dev/architecture.md
+  s_b5fc7429c0f84b::t_102b16eae00674 126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4c4ed34f30e856a417eb92db9dabecd76253874f",
+  "prompts": {},
+  "sessions": {
+    "s_b5fc7429c0f84b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80046786-aaf4-46da-b340-40020f7fc9af",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
