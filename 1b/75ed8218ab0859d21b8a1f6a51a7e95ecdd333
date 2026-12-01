@@ -1,0 +1,28 @@
+tests/unit/test_document_mapping_fixtures.py
+  s_b5fc7429c0f84b::t_5dbee6770ce729 11,195,198-200,203-204,216-253
+  s_b5fc7429c0f84b::t_491b90763dde24 254-273
+tests/fixtures/layout/mapping_expectations.py
+  s_b5fc7429c0f84b::t_6a3d2f166bf3fb 279-283,316-317,381-411
+tests/integration/test_document_mapping_e2e.py
+  s_b5fc7429c0f84b::t_bd1bbf4f312ebe 133,137-139
+tests/acceptance/test_document_mapping_acceptance.py
+  s_b5fc7429c0f84b::t_5d6db8277a3c1a 240-243,245
+src/crosscodex_ingestion/mappings/nist-sp800-53b-pdf.yaml
+  s_b5fc7429c0f84b::t_59cecde6d022a1 5-19,41-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1b75ed8218ab0859d21b8a1f6a51a7e95ecdd333",
+  "prompts": {},
+  "sessions": {
+    "s_b5fc7429c0f84b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80046786-aaf4-46da-b340-40020f7fc9af",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
