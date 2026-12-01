@@ -1,0 +1,23 @@
+tests/integration/test_document_mapping_e2e.py
+  s_b5fc7429c0f84b::t_c1472d296c62c6 22,135-140,161
+tests/integration/test_layout_repair_e2e.py
+  s_b5fc7429c0f84b::t_e62d15304a3b33 15,62
+tests/integration/test_table_drop_e2e.py
+  s_b5fc7429c0f84b::t_52db99fd1f01ad 38-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "08b17a8a5427cb9f10bf903b022fd47c64606fb4",
+  "prompts": {},
+  "sessions": {
+    "s_b5fc7429c0f84b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80046786-aaf4-46da-b340-40020f7fc9af",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
