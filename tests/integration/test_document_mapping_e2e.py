@@ -135,9 +135,9 @@ async def test_nist53b_excerpt_pdf_through_its_mapping_equals_the_oracle(grpc_se
     dropped = output["metadata"]["dropped"]
     assert all(entry["cause"] in {cause.value for cause in Cause} for entry in dropped)
     assert [entry for entry in dropped if entry["type"] == "table"] == []
-    # The only `row` entry is the leaked header row of page 1, which keeps the warning set.
-    assert [entry["page"] for entry in dropped if entry["type"] == "row"] == [1]
-    assert "mapping_rows_dropped" in output["metadata"]["structure"]["warnings"]
+    # The only `row` entry is the leaked header row of page 1: a routine drop, so no warning is set.
+    assert [(entry["page"], entry["cause"]) for entry in dropped if entry["type"] == "row"] == [(1, "rejoin_header")]
+    assert "mapping_rows_dropped" not in output["metadata"]["structure"]["warnings"]
 
 
 async def test_html_through_line_and_drop_rules_equals_the_reader_in_process(grpc_server_and_channel):

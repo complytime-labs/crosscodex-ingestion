@@ -234,7 +234,7 @@ Since 1.6 a PDF, DOCX, HTML or text document can be read through a reviewed docu
 
   | `type` | Reason |
   |---|---|
-  | `row` | `row <r> of table <k> does not match the ID pattern of document.tables[<t>]; not read` or `row <r> of table <k> has no title or text under document.tables[<t>]; not read`. `r` counts body rows from 1 and `k` counts every table of the document from 1. |
+  | `row` | `row <r> of table <k> does not match the ID pattern of document.tables[<t>]; not read` or `row <r> of table <k> has no title or text under document.tables[<t>]; not read`. A body row whose ID cell repeats the ID column's own header text is a header row the converter did not flag: `row <r> of table <k> repeats the ID column header of document.tables[<t>]; removed as a header row`, with the cause `rejoin_header`, which sets no warning. `r` counts body rows from 1 and `k` counts every table of the document from 1. |
   | `table` | `table matches the headers of document.tables[<t>] but has <w> columns, not <n>; its rows were not read` |
   | `paragraph` | `line <n> [on page <p>] matches document.lines but has no title or text; not read` |
   | `section` | `section matched document.drop.sections[<i>]; <n> layout elements removed, its heading included` |
@@ -286,7 +286,7 @@ content silently. Each entry has:
 
 | `cause` | Meaning | Content lost? |
 |---|---|---|
-| `rejoin_header` | A repeated header row, removed when a table's parts split across pages were rejoined. | no |
+| `rejoin_header` | A repeated header row: removed when a table's parts split across pages were rejoined, or found by a document mapping in a table's body (see the mapping `row` reasons above). | no |
 | `page_furniture` | Text repeated in the page margins, removed as an unlabelled running header or footer. | no |
 | `declared_drop` | Content removed by a rule the document mapping declares (`drop.sections`, `drop.print_artifacts`). | no |
 | `empty` | An item with no text to keep, such as a heading with no text. | no |

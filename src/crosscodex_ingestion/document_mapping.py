@@ -49,6 +49,9 @@ _TABLE_WIDTH_REASON = (
 _ROW_ID_MISMATCH_REASON = (
     "row {row} of table {table} does not match the ID pattern of document.tables[{shape}]; not read"
 )
+_ROW_REPEATS_HEADER_REASON = (
+    "row {row} of table {table} repeats the ID column header of document.tables[{shape}]; removed as a header row"
+)
 _ROW_EMPTY_REASON = "row {row} of table {table} has no title or text under document.tables[{shape}]; not read"
 _GROUP_EMPTIED_REASON = "group at heading {heading}{where} has no readable rows; not emitted"
 
@@ -404,8 +407,9 @@ class _Reader:
             if self.claimed[t] is None:
                 self.claimed[t] = (position, Location(element["page"], table=self.tables))
             id_column = next(c for c, column in enumerate(columns) if column.get("role") == "id")
+            header_ids = {fold(cells[h][id_column], self.folds) for h in range(header_rows)}
             for r, row in enumerate(cells[header_rows:], start=1):
-                self.row(position, element["row_pages"][header_rows + r - 1], t, id_column, r, row)
+                self.row(position, element["row_pages"][header_rows + r - 1], t, id_column, r, row, header_ids)
             return
         if mismatched is not None:
             # Not mark_unreadable(): that would let prune remove a group whose only table was dropped,
@@ -438,11 +442,20 @@ class _Reader:
                 return False
         return True
 
-    def row(self, position: int, page: int | None, t: int, id_column: int, r: int, row: list[str]) -> None:
+    def row(
+        self, position: int, page: int | None, t: int, id_column: int, r: int, row: list[str], header_ids: set[str]
+    ) -> None:
         columns = self.shapes[t]["columns"]
         cell = fold(row[id_column], self.folds)
         pattern = self.patterns[f"document.tables[{t}].columns[{id_column}].pattern"]
         if not cell or _fullmatch(pattern, cell) is None:
+            if cell and cell in header_ids:
+                # A header row the converter did not flag as one. It holds no node, so it is reported
+                # as a routine drop and does not set the rows-dropped warning.
+                self.count()
+                reason = _ROW_REPEATS_HEADER_REASON.format(row=r, table=self.tables, shape=t)
+                self.dropped.append(dropped_entry("row", page, Cause.REJOIN_HEADER, reason))
+                return
             self.drop_row(page, _ROW_ID_MISMATCH_REASON.format(row=r, table=self.tables, shape=t))
             return
         title: str | None = None

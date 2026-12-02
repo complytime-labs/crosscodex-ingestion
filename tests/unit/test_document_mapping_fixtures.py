@@ -206,11 +206,12 @@ def test_nist53b_excerpt_drops_only_the_leaked_header_row() -> None:
         {
             "type": "row",
             "page": 1,
-            "reason": "row 1 of table 1 does not match the ID pattern of document.tables[0]; not read",
-            "cause": "unreadable",
+            "reason": "row 1 of table 1 repeats the ID column header of document.tables[0]; removed as a header row",
+            "cause": "rejoin_header",
         },
     ]
-    assert _nist53b().rows_dropped
+    # A header row is not lost content, so the excerpt, read completely, sets no warning.
+    assert not _nist53b().rows_dropped
 
 
 def test_nist53b_mapping_without_its_five_column_shape_still_drops_the_part_whole() -> None:

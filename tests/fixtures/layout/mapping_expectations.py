@@ -284,7 +284,7 @@ NIST53B_LOST_IDS: frozenset[str] = frozenset({"IA-2(6)", "SC-45(1)", "SC-45(2)"}
 
 # Input: /tmp/p3probe/out/nist53b_default.elements.json (SP 800-53B PDF converted with the default backend).
 # Body rows reading `CONTROL NUMBER` in the ID column: the second header row of the four header_rows=1 parts
-# (pages 34, 36, 43, 50). Each is a `row` dropped entry.
+# (pages 34, 36, 43, 50). Each is a `row` dropped entry with the cause `rejoin_header`.
 NIST53B_LEAKED_HEADER_ROWS = 4
 
 # Input: /tmp/p3probe/out/nist53b_default.elements.json (SP 800-53B PDF converted with the default backend).
