@@ -241,9 +241,14 @@ async def test_nist_sp800_53b_pdf_meets_the_acceptance_criteria(grpc_server_and_
                 failures.append(
                     f"dropped `table` entries: expected none (document.tables[1] reads page 51); got pages {tables}"
                 )
-            # A leaked second header row is the first body row of its table part; the other `row` entries are rows
-            # whose ID cell Docling misplaced or merged (IA-2(6), SC-45(1) and SC-45(2), pinned as lost IDs).
-            leaked = [e for e in mapping_row_entries(dropped) if e["reason"].startswith("row 1 of table ")]
+            # A leaked second header row is the first body row of its table part, reported as a routine drop. The
+            # `unreadable` rows that keep the warning set are those whose ID cell Docling misplaced or merged
+            # (IA-2(6), SC-45(1) and SC-45(2), pinned as lost IDs).
+            leaked = [
+                e
+                for e in dropped
+                if e["type"] == "row" and e["cause"] == "rejoin_header" and e["reason"].startswith("row 1 of table ")
+            ]
             if len(leaked) != NIST53B_LEAKED_HEADER_ROWS:
                 failures.append(f"expected {NIST53B_LEAKED_HEADER_ROWS} leaked header rows dropped, got {len(leaked)}")
 

@@ -162,7 +162,9 @@ Rules:
   match. If a converter upgrade reads that table correctly, the conversion fails until you remove the shape, so you
   check what the remaining shapes read from it.
 - A table row whose ID cell is empty or does not match the pattern, or that has no title or text, is not read.
-  It is listed in `metadata.dropped` and adds the `mapping_rows_dropped` warning. A table whose headers match a
+  It is listed in `metadata.dropped` and adds the `mapping_rows_dropped` warning. A body row whose ID cell repeats
+  the ID column's own header text is a header row the converter did not flag: it is listed with the cause
+  `rejoin_header` and adds no warning. A table whose headers match a
   shape but whose width differs is not read either and is listed, with the number of rows it held
   (`body_row_count`), and adds the same warning, unless another table shape reads that table; a table seen only by
   shapes whose width differs makes that shape `table_rule_unmatched`. A group left with no readable row is removed
@@ -204,6 +206,21 @@ Errors from a mapping never quote document text: they give mapping paths and num
 - **Reporting a vulnerability:** [SECURITY.md](SECURITY.md)
 
 ## Upgrading
+
+### A header row repeated in a table's body is a routine drop (no schema change)
+
+- **Which rows.** A document mapping reads a table's body rows by an ID pattern. A body row whose ID cell
+  repeats the ID column's own header text is a header row the converter did not flag as one. It was reported
+  with the cause `unreadable`, which told consumers that content was lost. It is now reported with the cause
+  `rejoin_header` and the reason `row <r> of table <k> repeats the ID column header of document.tables[<t>];
+  removed as a header row`.
+- **`mapping_rows_dropped` is no longer set by such rows.** A document whose only unread rows were header rows
+  now converts with no warning. SP 800-53B keeps the warning for its three unread IDs (IA-2(6), SC-45(1),
+  SC-45(2)); its four header rows change cause.
+- **`rejoin_header` now covers both cases** of a repeated header row: removed on rejoining a split table, or
+  found in a table's body by a mapping. The reason says which. No mapping file, `schema_version` or
+  `mapping_version` changes, and the nodes of every output are the same.
+- **Consumers that pin dropped entries or causes** for a mapped document must update them.
 
 ### Mapping `nist-sp800-53b-pdf` reads the PM table (no schema change)
 

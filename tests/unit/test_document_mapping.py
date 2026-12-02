@@ -398,6 +398,33 @@ class TestTables:
         assert result.rows_dropped is True
         assert set(_all(result.roots)) == {"V1", "V1.1", "V1.1.1"}
 
+    def test_a_body_row_repeating_the_id_column_header_is_a_routine_drop(self):
+        # A converter can flag only the first of two header rows, so the second arrives as a body row.
+        result = _apply(_layout(["#", "Requirement", "L"], ["1.1.1", "Verify x.", "1"]))
+        assert result.dropped == [
+            {
+                "type": "row",
+                "page": 2,
+                "reason": "row 1 of table 1 repeats the ID column header of document.tables[0]; "
+                "removed as a header row",
+                "cause": "rejoin_header",
+            },
+        ]
+        assert result.rows_dropped is False
+        assert set(_all(result.roots)) == {"V1", "V1.1", "V1.1.1"}
+
+    def test_a_body_row_repeating_another_columns_header_stays_unreadable(self):
+        result = _apply(_layout(["Description", "Verify x.", "1"], ["1.1.1", "Verify y.", "1"]))
+        assert result.dropped == [
+            {
+                "type": "row",
+                "page": 2,
+                "reason": "row 1 of table 1 does not match the ID pattern of document.tables[0]; not read",
+                "cause": "unreadable",
+            },
+        ]
+        assert result.rows_dropped is True
+
     def test_row_page_comes_from_row_pages(self):
         elements = [
             _heading("V1 Encoding"),

@@ -151,6 +151,7 @@ TEMPLATES: dict[Any, dict[str, tuple[str, ...]]] = {
         "_LINE_UNREADABLE_REASON": ("line", "where"),
         "_TABLE_WIDTH_REASON": ("shape", "width", "expected"),
         "_ROW_ID_MISMATCH_REASON": ("row", "table", "shape"),
+        "_ROW_REPEATS_HEADER_REASON": ("row", "table", "shape"),
         "_ROW_EMPTY_REASON": ("row", "table", "shape"),
         "_GROUP_EMPTIED_REASON": ("heading", "where"),
     },
