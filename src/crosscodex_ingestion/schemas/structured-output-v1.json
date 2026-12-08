@@ -265,7 +265,7 @@
           "minimum": 1
         },
         "title": {
-          "description": "The document's title as Docling labelled it, or a structured source's mapping title; or null.",
+          "description": "The document's title as Docling labelled it, or the mapping's title when a mapping read the source; or null.",
           "oneOf": [{ "$ref": "#/$defs/nonBlankString" }, { "type": "null" }]
         },
         "processing_time_ms": {

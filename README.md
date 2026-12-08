@@ -207,6 +207,15 @@ Errors from a mapping never quote document text: they give mapping paths and num
 
 ## Upgrading
 
+### A document mapping now sets `metadata.title` (no schema change)
+
+- **What changed.** A PDF converted through a document mapping (for example `owasp-asvs-5.0.0-pdf`) returned
+  `metadata.title` as `null`, or as whatever title Docling guessed. It is now the mapping's `title`, as it
+  already was for structured sources. A consumer that names a catalog from `metadata.title` gets a name.
+- **Unmapped documents are unchanged.** The fallback structurer keeps Docling's title or `null`.
+- **No mapping file, `schema_version` or `mapping_version` changes.** The field was already a nullable string.
+  Consumers that pin `metadata.title` for a mapped document must update it.
+
 ### A header row repeated in a table's body is a routine drop (no schema change)
 
 - **Which rows.** A document mapping reads a table's body rows by an ID pattern. A body row whose ID cell

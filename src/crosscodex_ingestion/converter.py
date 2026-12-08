@@ -379,6 +379,7 @@ def run_document_mapping(
     metadata["dropped"] = [*metadata["dropped"], *result.dropped]
     metadata["element_count"] = len(output)
     metadata["structure_method"] = "mapping"
+    metadata["title"] = document["title"]
     metadata["source"] = {
         "kind": "document",
         "format": document["source"]["format"],
