@@ -1,0 +1,45 @@
+src/crosscodex_ingestion/error_reason.py
+  s_f81416f9e7e4f6::t_884854862188da 1-50
+tests/unit/test_error_reason.py
+  s_f81416f9e7e4f6::t_537332c9a1c72a 1-331
+README.md
+  s_f81416f9e7e4f6::t_44cd5c7311cf41 210-227
+docs/dev/architecture.md
+  s_f81416f9e7e4f6::t_b580e79a831769 165-178
+docs/usage/output-format.md
+  s_f81416f9e7e4f6::t_6e8b1cde63cb33 322-354
+src/crosscodex_ingestion/converter.py
+  s_f81416f9e7e4f6::t_6dd19d03f56333 35,80-83,118,126,128,132-146,154,156,257-258,288,649-650,689-690,723,738-740
+src/crosscodex_ingestion/security.py
+  s_f81416f9e7e4f6::t_cb49ab96a97979 41,123,126-128,132,136,144,163,167,177,186,346-347,352,397-400,419-422,425-428,443-445,499-501,504-507,519,526-527,529,543,562-564
+src/crosscodex_ingestion/service.py
+  s_f81416f9e7e4f6::t_b5e4e9e4845c6f 11,92-97,135-137
+src/crosscodex_ingestion/structured.py
+  s_f81416f9e7e4f6::t_a9bebe5f938fa1 43,76,81-82,109-110,114-115,140
+src/crosscodex_ingestion/worker.py
+  s_f81416f9e7e4f6::t_54f8c12375f55f 36,191-194,222,230-233,236,243-244,246,672-674
+tests/unit/test_converter.py
+  s_f81416f9e7e4f6::t_042d033e752673 27,676,916-917,1056-1069,1383
+tests/unit/test_service.py
+  s_f81416f9e7e4f6::t_5abfa74dd99cfc 11,34,41,46,302,729
+tests/unit/test_structured.py
+  s_f81416f9e7e4f6::t_201123164079e6 361,385-390
+tests/unit/test_worker.py
+  s_f81416f9e7e4f6::t_a505f851711462 1595-1599,1619,1795,1823
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "20634026c3ebbc5dd15a40cf7651cadaa484a8c9",
+  "prompts": {},
+  "sessions": {
+    "s_f81416f9e7e4f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "586f7104-d70d-4a4e-b0e0-4b9f2fa05a69",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
