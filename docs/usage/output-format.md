@@ -49,7 +49,7 @@ For an HTML page that matched a profile, `metadata` also carries the profile tha
 | `parent_id`                   | `element_id` of the heading the element sits under, or `null` at the top level.                                                                           |
 | `style`                       | Reserved; always `{}`.                                                                                                                                    |
 | `metadata.page_count`         | Pages in the source; `null` for unpaginated formats.                                                                                                      |
-| `metadata.title`              | Document title as Docling labelled it, or `null`.                                                                                                         |
+| `metadata.title`              | Document title as Docling labelled it, or `null`. A mapping's `title` replaces it, for document and structured sources alike.                             |
 | `metadata.processing_time_ms` | Wall time of the conversion worker.                                                                                                                       |
 | `metadata.dropped`            | Source content that was not emitted as an element, each with `type`, `page`, `reason` and (1.7) `cause`. Empty when nothing was dropped. See "What was dropped".                                 |
 | `id` (1.1)                    | The node's ID: from the source for structured sources, derived by the fallback structurer for documents (since 1.4); unique among non-null ids. `null` on an element without an ID of its own. |

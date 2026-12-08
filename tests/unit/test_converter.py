@@ -1719,6 +1719,14 @@ class TestRunDocumentMapping:
         assert [(d["type"], d["cause"]) for d in metadata["dropped"]] == [("table", "unreadable")]
         assert metadata["structure"]["warnings"] == ["table_rejoined", "mapping_rows_dropped"]
 
+    @pytest.mark.parametrize("extractor_title", [None, "Title Docling guessed"])
+    def test_the_mapping_title_replaces_the_extractors_title(self, tmp_path, extractor_title):
+        metadata = {"title": extractor_title, "dropped": []}
+
+        run_document_mapping(_readable_layout(), metadata, _structure([]), _job(), tmp_path / ERROR_FILE_NAME)
+
+        assert metadata["title"] == DOCUMENT_MAPPING["title"]
+
     def test_catalog_version_is_null_without_a_version(self, tmp_path):
         document = {k: v for k, v in DOCUMENT_MAPPING.items() if k != "version"}
         metadata = {"dropped": []}
