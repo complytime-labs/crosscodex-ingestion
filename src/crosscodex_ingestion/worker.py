@@ -27,6 +27,7 @@ from crosscodex_ingestion.audit import AuditPublisher, AuditUnavailableError
 from crosscodex_ingestion.config import IngestionSettings
 from crosscodex_ingestion.converter import (
     MAPPING_ROWS_DROPPED_WARNING,
+    NO_STRUCTURE_FOUND_WARNING,
     ConversionError,
     ConversionTimeout,
     DocumentLimitError,
@@ -97,7 +98,7 @@ CONVERSION_WARNING_CODES = frozenset({"html_profile_ambiguous"})
 # Codes a document conversion's worker may report in metadata.structure.warnings: what its emitters produce. Separate
 # from CONVERSION_WARNING_CODES so neither list can carry the other's codes.
 DOCUMENT_STRUCTURE_WARNING_CODES = frozenset(
-    {NO_HEADINGS_WARNING, TABLE_REJOINED_WARNING, MAPPING_ROWS_DROPPED_WARNING}
+    {NO_HEADINGS_WARNING, TABLE_REJOINED_WARNING, MAPPING_ROWS_DROPPED_WARNING, NO_STRUCTURE_FOUND_WARNING}
 )
 
 
@@ -460,7 +461,13 @@ async def run_conversion(
                 conversion_result = await convert_structured(str(temp_file_path), structured_mapping, settings)
             else:
                 conversion_result = await convert_document(
-                    str(temp_file_path), validated_format, settings, html_profiles, mappings, mapping=mapping
+                    str(temp_file_path),
+                    validated_format,
+                    settings,
+                    html_profiles,
+                    mappings,
+                    mapping=mapping,
+                    allow_unstructured=bool(metadata.get("allow_unstructured")),
                 )
 
         # conversion_warnings is not part of the output schema; it is checked here and folded into metadata.structure.

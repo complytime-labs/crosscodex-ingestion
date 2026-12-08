@@ -38,7 +38,7 @@ from crosscodex_ingestion.worker import (
     record_failure,
     run_conversion,
 )
-from tests.unit.output_samples import conforming_output, structured_output
+from tests.unit.output_samples import conforming_output, structured_output, unstructured_output
 
 REGISTRY = load_registry("")
 PROFILES = load_html_profiles("")
@@ -1364,6 +1364,7 @@ async def test_a_hostile_dropped_reason_fails_without_being_quoted_or_logged(
         ("pdf", ["no_headings"], []),
         ("pdf", ["table_rejoined"], []),
         ("pdf", ["mapping_rows_dropped"], []),
+        ("pdf", ["no_structure_found"], []),
         ("html", ["no_headings", "table_rejoined", "mapping_rows_dropped"], []),
         ("html", [], ["html_profile_ambiguous"]),
         ("pdf", ["table_rejoined"], ["html_profile_ambiguous"]),
@@ -1942,3 +1943,37 @@ async def test_completion_audit_with_nats_down_fails_unavailable_without_traceba
     assert all(r.exc_info is None for r in caplog.records)
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
     assert any("doc-t" in r.getMessage() and r.levelname == "WARNING" for r in caplog.records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("metadata", "expected"), [({"allow_unstructured": True}, True), ({}, False)], ids=["opted-in", "default"]
+)
+async def test_the_request_flag_reaches_the_converter_and_an_unstructured_output_is_stored(
+    metadata, expected, settings, state_backend, storage_backend, audit_publisher
+):
+    await state_backend.create(DocumentRecord(document_id="doc-u", tenant_id="tenant-u", status=1, metadata=metadata))
+    before = _structure_warning_count("pdf", "no_structure_found")
+
+    with patch("crosscodex_ingestion.worker.convert_document", return_value=unstructured_output()) as convert:
+        await run_conversion(
+            document_id="doc-u",
+            tenant_id="tenant-u",
+            content=b"%PDF-1.4 test",
+            source_uri=None,
+            metadata=metadata,
+            settings=settings,
+            state=state_backend,
+            storage=storage_backend,
+            attestation=None,
+            audit=audit_publisher,
+            mappings=REGISTRY,
+            html_profiles=PROFILES,
+        )
+
+    assert convert.call_args.kwargs["allow_unstructured"] is expected
+    record = await state_backend.get("tenant-u", "doc-u")
+    assert record.status == 3
+    stored = json.loads(Path(record.structured_json_uri.removeprefix("file://")).read_text())
+    assert stored["metadata"]["structure_method"] == "none"
+    assert _structure_warning_count("pdf", "no_structure_found") == before + 1

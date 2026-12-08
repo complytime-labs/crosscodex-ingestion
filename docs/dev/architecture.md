@@ -99,6 +99,11 @@ Its result goes through the same `emit_elements` as structured sources, so one o
   the worker records as `outside_structure` dropped entries. Both are pinned by tests
   (`tests/unit/fallback_golden.py`, `test_fallback_outside.py`); the design is in
   [docs/output-schema.md](../output-schema.md#18-text-the-structurer-left-out-and-documents-handed-back-unstructured).
+- **A document with no structure can be handed back (`allow_unstructured`, schema 1.8).** The service has no model
+  access, so the choice to refuse or to return the layout belongs to the caller. Only the no-structure outcome is
+  affected: the worker emits the extractor's elements as they are (structure_method `none`, no role) instead of exiting
+  `NO_STRUCTURE_EXIT_CODE`. The flag travels in the job metadata from `service.ConvertDocument` to the worker's stdin
+  and is dropped when a mapping is given.
 - **It has no tuning.** The cascade is frozen at crosscodex's default structuring settings (heading repeats
   over 3 dropped, decomposition at 40 words, no keyword filter or print-artefact patterns). The service
   version plus `structure_method` reproduces a result, which an environment variable would break because

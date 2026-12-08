@@ -380,6 +380,22 @@ required) gained `1.8` by hand, as the procedure above says.
   match (it is only partly kept, so it is reported). Clause decomposition is a separate, pre-existing loss that is
   not reported here: a lead-in before the first clause, and a clause too short to keep, are not in any control and
   have no entry.
+- **`none` is a version-gated `structure_method`.** The 1.8 gate that forbids `outside_structure` below 1.8 also
+  forbids `structure_method: none` there. A separate top-level item (its `if` keys on `none`, so it needs no version
+  list) forbids `role` on every element under it. `id`, `title`, `text` and `properties` are left unrestricted, as
+  they are already optional and a layout element simply has none. A `none` output may not carry `metadata.source`
+  with a `mapping` (the existing rule that such a source needs `structure_method` `mapping` already says so).
+  `role` was never required by the schema, so there is no "roles required" rule to keep for the other methods.
+- **`no_structure_found` is not enum-gated.** Warning codes are open-ended (`^[a-z][a-z0-9_]*$`), so the code is
+  valid in any version syntactically; the parent accepts it only from the worker (`DOCUMENT_STRUCTURE_WARNING_CODES`
+  in `worker.py`) and the converter adds it only to a `none` output.
+- **How `none` is produced.** `convert_document(..., allow_unstructured=True)` puts `allow_unstructured` in the job
+  on the Docling worker's stdin, only when there is no mapping. In the worker, `NoStructure` then yields the
+  extractor's elements cut to the schema's keys (a table also carries `cells`, `header_rows` and `row_pages` for the
+  structurers, which the schema does not allow), `structure_method` `none`, and the measured structure with
+  `no_structure_found` appended. The no-elements check precedes the structurer, so a document with no text exits
+  `NO_CONTENT_EXIT_CODE` either way, and the repeated-ID exit is untouched. `service.ConvertDocument` records the flag
+  in the job's metadata (only when true), the worker passes it on, and nothing else reads it.
 - **Pattern controls keep their body.** The tier's departure from Go is pinned in
   `tests/unit/fallback_golden.py` (`PATTERN_BODY_DEPARTURES`): three golden cases change, and every other field of
   them still equals Go's.

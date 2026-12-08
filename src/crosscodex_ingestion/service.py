@@ -122,6 +122,8 @@ class IngestionServiceServicer(ingestion_pb2_grpc.IngestionServiceServicer):
             metadata["format_version"] = request.metadata.format_version
         if request.metadata.source_uri:
             metadata["source_uri"] = request.metadata.source_uri
+        if request.allow_unstructured:
+            metadata["allow_unstructured"] = True
         if request.mapping:
             mapping = self._mappings.get(request.mapping)
             if mapping is None:

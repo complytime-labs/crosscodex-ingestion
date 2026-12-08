@@ -271,6 +271,30 @@ class TestConvertWithMapping:
         assert (dispatched["mapping_id"], dispatched["mapping_sha256"]) == (asvs.id, asvs.sha256)
 
     @pytest.mark.asyncio
+    async def test_allow_unstructured_is_recorded_and_dispatched(self, servicer, mock_dispatch, state_backend):
+        request = ingestion_pb2.ConvertDocumentRequest(
+            tenant_context=common_pb2.TenantContext(tenant_id="tenant-a"), content=b"%PDF-1.4", allow_unstructured=True
+        )
+
+        response = await servicer.ConvertDocument(request, MockServicerContext())
+
+        record = await state_backend.get("tenant-a", response.document_id)
+        assert record.metadata["allow_unstructured"] is True
+        assert mock_dispatch.dispatch.call_args.kwargs["metadata"]["allow_unstructured"] is True
+
+    @pytest.mark.asyncio
+    async def test_without_allow_unstructured_nothing_is_recorded(self, servicer, mock_dispatch, state_backend):
+        request = ingestion_pb2.ConvertDocumentRequest(
+            tenant_context=common_pb2.TenantContext(tenant_id="tenant-a"), content=b"%PDF-1.4"
+        )
+
+        response = await servicer.ConvertDocument(request, MockServicerContext())
+
+        record = await state_backend.get("tenant-a", response.document_id)
+        assert "allow_unstructured" not in record.metadata
+        assert "allow_unstructured" not in mock_dispatch.dispatch.call_args.kwargs["metadata"]
+
+    @pytest.mark.asyncio
     async def test_without_mapping_nothing_is_recorded(self, servicer, mock_dispatch, state_backend):
         request = ingestion_pb2.ConvertDocumentRequest(
             tenant_context=common_pb2.TenantContext(tenant_id="tenant-a"), content=b"%PDF-1.4"

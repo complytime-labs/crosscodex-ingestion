@@ -59,7 +59,7 @@ For an HTML page that matched a profile, `metadata` also carries the profile tha
 | `properties` (1.1)            | Extra source fields the mapping names, as `name: string`.                                                                                                 |
 | `metadata.source` (1.1)       | Present for structured sources: `kind` (`structured`), `format`, `mapping` (`id`, `sha256`, `mapping_version`), `node_count`, `unmapped_fields`; since 1.3 also `catalog_version`, the mapping's `version` or `null`. |
 | `metadata.source` (1.6)       | For a document read through a document mapping: `kind` (`document`), `format` (`pdf`, `docx`, `html` or `txt`), `mapping` (`id`, `sha256`, `mapping_version`), `catalog_version`, `node_count`. There is no `unmapped_fields`. |
-| `metadata.structure_method` (1.4) | How the structure was found, always present: `mapping` (structured sources and documents read through a mapping), or `heading`, `table`, `pattern` (the fallback structurer's tier for a document). |
+| `metadata.structure_method` (1.4) | How the structure was found, always present: `mapping` (structured sources and documents read through a mapping), or `heading`, `table`, `pattern` (the fallback structurer's tier for a document), or since 1.8 `none` (a document handed back unstructured, see "Unstructured documents"). |
 | `metadata.structure` (1.2)    | Structure signals: `heading_count`, `table_count`, `max_heading_depth`, `unparented_count`, `fragment_count`, `table_rejoin_count` (1.5: page breaks across which a PDF table's parts were rejoined), and `warnings` (open-ended codes such as `no_headings`, and since 1.5 `table_rejoined`, and since 1.6 `mapping_rows_dropped`; see "What was dropped"). At most 32 codes of at most 64 characters each (1.7). |
 | `metadata.html_profile` (1.2) | Present when an HTML profile shaped the conversion: `id` and the `sha256` of the profile file (see "HTML profiles").                                      |
 
@@ -225,9 +225,34 @@ What changes for a reader of document output:
 - Since 1.5 a PDF's layout is repaired before the structure is found (see "PDF layout repair").
 - Nothing is configurable: the same document gives the same structure on every deployment.
 
-A document with no controls fails with `ERROR_CODE_INVALID_ARGUMENT` and nothing is stored. Prose-only text,
-or a document whose controls' identifiers repeat, is such a case. The message names the format and the
-registered mappings for it, and suggests naming one. Without a mapping for the publisher, such a document cannot be converted.
+A document with no controls fails with `ERROR_CODE_INVALID_ARGUMENT` and nothing is stored, unless the request
+sets `allow_unstructured` (see "Unstructured documents"). Prose-only text, or a document whose controls'
+identifiers repeat, is such a case. The reason is `no_structure` or `repeated_ids`, and the message names the
+format and the registered mappings for it and suggests naming one.
+
+### Unstructured documents
+
+Since 1.8 a request may set `allow_unstructured` (`ConvertDocumentRequest`, default `false`). It applies to a PDF,
+DOCX, HTML or TXT document converted **without** a mapping, in which the fallback structurer finds no headings, tables
+or numbered lines. Without the flag that document fails (`no_structure`). With it the conversion succeeds and the
+output says so:
+
+- `metadata.structure_method` is `none`.
+- `elements` are the layout the converter produced (headings, paragraphs, list items and tables) in document order,
+  with their `element_id`, `page`, `level` and `parent_id` as extracted. No element has a `role`, and none has an `id`,
+  `title`, `text` or `properties`: there are no controls. A heading's `content` is its text, and a table's is Markdown.
+- `metadata.structure` is measured on that layout as usual and its `warnings` contain `no_structure_found`.
+- `metadata.dropped` lists only what extraction dropped (page furniture, empty headings, tables that could not be
+  exported). Structuring dropped nothing.
+- `metadata.title` is the title the converter found, or `null`.
+
+**What a consumer must do.** Treat the output as text to be structured, not as a catalog: there are no IDs, so find the
+controls yourself (this service never calls a model) and record that you did. Branch on `structure_method` before
+reading `role` or `id`. The same document and service version always give the same output.
+
+The flag changes nothing else. A document in which the fallback finds structure is structured as usual. A document that
+converts to no text still fails (`no_content`), as does one whose guessed controls repeat an ID (`repeated_ids`), and
+a request with a `mapping` ignores the flag: a mapping that does not fit fails (`mapping_no_fit`).
 
 ### Document mappings
 
@@ -349,7 +374,7 @@ request, cause unknown", so a later one is handled safely.
 | `structured_source_invalid` | The JSON, CSV or XLSX source is malformed for its mapping. | Fix the source; `details` names each problem. |
 | `structured_needs_mapping` | JSON, CSV or XLSX was sent without a mapping. | Set `mapping`. |
 | `repeated_ids` | The controls the fallback structurer found repeat an ID, so they are no catalog. | Name a document mapping for the publisher. |
-| `no_structure` | The fallback structurer found no controls in the document. | Name a document mapping for the publisher. |
+| `no_structure` | The fallback structurer found no controls in the document. | Name a document mapping for the publisher, or set `allow_unstructured` to get the content back to structure yourself. |
 | `no_content` | The document converted to no text at all. | Send a document with text. |
 
 `mapping_unknown` and a `source_url_refused` that a URL's scheme or literal address already shows are refused by
@@ -410,4 +435,4 @@ major (`-v1`).
 | 1.5 | Required `metadata.structure.table_rejoin_count`; `metadata.dropped` types `row`, `furniture` and `paragraph`; warning `table_rejoined`. A PDF's split tables are rejoined and its unlabelled running headers and footers removed. |
 | 1.6 | `metadata.source` of kind `document` (a document read through a document mapping); `metadata.dropped` type `section`; warning `mapping_rows_dropped`. `structure_method` `mapping` now also covers documents. |
 | 1.7 | Required `metadata.dropped[].cause` (eight values, five routine and three loss); `body_row_count` on a table a document mapping dropped whole; `mapping_rows_dropped` also covers that table. Bounds: `reason` 1 to 256 printable ASCII characters, warning codes at most 64 characters and 32 per output, dropped `page` at most 2147483647. |
-| 1.8 | `metadata.dropped[].cause` `outside_structure`: text the fallback structurer held in no control is now listed. The pattern tier keeps the lines after a numbered line as its control's text. |
+| 1.8 | `metadata.dropped[].cause` `outside_structure`: text the fallback structurer held in no control is now listed. The pattern tier keeps the lines after a numbered line as its control's text. `metadata.structure_method` `none` (no element has a `role`) and the warning `no_structure_found`, for a document returned unstructured at the caller's request. |

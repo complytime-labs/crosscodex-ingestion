@@ -52,6 +52,12 @@ _MAX_ERROR_FILE_BYTES = 65_536
 _MAX_ERROR_TEXT = 2048
 # The structure warning run_document_mapping adds when a row, a line, a table or a group was not read.
 MAPPING_ROWS_DROPPED_WARNING = "mapping_rows_dropped"
+# The structure warning of a document handed back unstructured (allow_unstructured): the fallback structurer found
+# no headings, tables or numbered lines, so metadata.structure_method is "none".
+NO_STRUCTURE_FOUND_WARNING = "no_structure_found"
+# The keys of an element in the output schema. The extractor's tables carry more (cells, header_rows, row_pages),
+# which only the structurers read, so an unstructured output keeps just these.
+_LAYOUT_ELEMENT_KEYS = ("element_id", "type", "content", "page", "level", "parent_id", "style")
 
 
 class ConversionError(Exception):
@@ -260,19 +266,28 @@ def main():
         try:
             items, method, outside = structure_layout(extraction_result.elements)
         except NoStructure:
-            sys.exit(@NO_STRUCTURE_EXIT_CODE@)
-        if len({item.id for item in items}) != len(items):
-            Path(output_path).with_name(ERROR_FILE_NAME).write_text(method)
-            sys.exit(@REPEATED_IDS_EXIT_CODE@)
-        elements = emit_elements(to_tree(items))
-        # Text no control holds is reported after what the extractor dropped, never silently lost.
-        metadata["dropped"] = [
-            *metadata["dropped"],
-            *outside_structure_entries(extraction_result.elements, outside, method),
-        ]
-        metadata["element_count"] = len(elements)
-        metadata["structure_method"] = method
-        metadata["structure"] = layout_structure
+            if not job.get("allow_unstructured"):
+                sys.exit(@NO_STRUCTURE_EXIT_CODE@)
+            # The caller opted in: hand the layout back as it is. Structuring dropped nothing, so metadata.dropped
+            # keeps only what the extractor dropped.
+            elements = [{key: e[key] for key in @LAYOUT_ELEMENT_KEYS@} for e in extraction_result.elements]
+            metadata["element_count"] = len(elements)
+            metadata["structure_method"] = "none"
+            layout_structure["warnings"].append("@NO_STRUCTURE_FOUND_WARNING@")
+            metadata["structure"] = layout_structure
+        else:
+            if len({item.id for item in items}) != len(items):
+                Path(output_path).with_name(ERROR_FILE_NAME).write_text(method)
+                sys.exit(@REPEATED_IDS_EXIT_CODE@)
+            elements = emit_elements(to_tree(items))
+            # Text no control holds is reported after what the extractor dropped, never silently lost.
+            metadata["dropped"] = [
+                *metadata["dropped"],
+                *outside_structure_entries(extraction_result.elements, outside, method),
+            ]
+            metadata["element_count"] = len(elements)
+            metadata["structure_method"] = method
+            metadata["structure"] = layout_structure
 
     # Write output
     output_data = {"elements": elements, "metadata": metadata}
@@ -291,6 +306,8 @@ if __name__ == "__main__":
     .replace("@INPUT_PARSE_EXIT_CODE@", str(INPUT_PARSE_EXIT_CODE))
     .replace("@NO_STRUCTURE_EXIT_CODE@", str(NO_STRUCTURE_EXIT_CODE))
     .replace("@NO_CONTENT_EXIT_CODE@", str(NO_CONTENT_EXIT_CODE))
+    .replace("@LAYOUT_ELEMENT_KEYS@", repr(_LAYOUT_ELEMENT_KEYS))
+    .replace("@NO_STRUCTURE_FOUND_WARNING@", NO_STRUCTURE_FOUND_WARNING)
     .replace("@REPEATED_IDS_EXIT_CODE@", str(REPEATED_IDS_EXIT_CODE))
     .replace("@CPU_KILL_GRACE_SECONDS@", str(CPU_KILL_GRACE_SECONDS))
 )
@@ -602,6 +619,7 @@ async def convert_document(
     html_profiles: HtmlProfileRegistry,
     mappings: MappingRegistry,
     mapping: Mapping | None = None,
+    allow_unstructured: bool = False,
 ) -> dict[str, Any]:
     """Convert a document using Docling in an isolated subprocess.
 
@@ -611,7 +629,8 @@ async def convert_document(
        the mapping document, its sha256 and the structured limits (the mapping's pdf_backend applies)
     3. Calls extract_elements(), measures the layout's structure signals (metadata.structure)
     4. Structures the layout with *mapping* (run_document_mapping) or, without one, the fallback
-       structurer (metadata.structure_method), and emits its nodes
+       structurer (metadata.structure_method), and emits its nodes. A layout the fallback finds no structure
+       in is, with *allow_unstructured*, emitted as it is (structure_method "none")
     5. Writes result JSON to temp directory
 
     The parent reads the JSON, adds processing_time_ms and schema_version, and returns the
@@ -632,6 +651,10 @@ async def convert_document(
     mapping : Mapping, optional
         A document mapping (its hash already verified) to structure the document with, in place of
         the fallback structurer.
+    allow_unstructured : bool
+        Hand a document the fallback structurer finds no structure in back as its layout (structure_method
+        "none", no element role) instead of failing with NoDocumentStructureError. Ignored with *mapping*: a
+        mapping that does not fit still fails. A document with no text, or whose controls repeat an ID, fails as ever.
 
     Returns
     -------
@@ -675,6 +698,8 @@ async def convert_document(
     if mapping is not None:
         job["mapping"] = {"document": mapping.document, "sha256": mapping.sha256}
         job["limits"] = asdict(structured_limits)
+    elif allow_unstructured:
+        job["allow_unstructured"] = True
     result = await _run_worker(
         _WORKER_SCRIPT,
         input_path,

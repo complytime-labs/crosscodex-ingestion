@@ -1965,8 +1965,10 @@ class TestDocumentWarningCodesMatchTheEmitters:
             *measure_structure(flat)["warnings"],
             *measure_structure(rejoined)["warnings"],
             *metadata["structure"]["warnings"],
+            # Appended by the worker script itself; test_unstructured_handoff runs it.
+            converter.NO_STRUCTURE_FOUND_WARNING,
         }
 
-        assert emitted == {"no_headings", "table_rejoined", "mapping_rows_dropped"}
+        assert emitted == {"no_headings", "table_rejoined", "mapping_rows_dropped", "no_structure_found"}
         assert emitted == DOCUMENT_STRUCTURE_WARNING_CODES
-        assert len(DOCUMENT_STRUCTURE_WARNING_CODES) == 3
+        assert len(DOCUMENT_STRUCTURE_WARNING_CODES) == 4

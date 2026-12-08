@@ -63,6 +63,51 @@ def conforming_output() -> dict[str, Any]:
     }
 
 
+def unstructured_output() -> dict[str, Any]:
+    """Return a fresh output of a document handed back unstructured: layout elements, no role, method none."""
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "elements": [
+            {
+                "element_id": "e-001",
+                "type": "heading",
+                "content": "Scope",
+                "page": 1,
+                "level": 1,
+                "parent_id": None,
+                "style": {},
+            },
+            {
+                "element_id": "e-002",
+                "type": "paragraph",
+                "content": "Applies to all systems.",
+                "page": 1,
+                "level": None,
+                "parent_id": "e-001",
+                "style": {},
+            },
+        ],
+        "metadata": {
+            "element_count": 2,
+            "detected_format": "pdf",
+            "page_count": 1,
+            "title": None,
+            "processing_time_ms": 12.5,
+            "dropped": [],
+            "structure_method": "none",
+            "structure": {
+                "heading_count": 1,
+                "table_count": 0,
+                "max_heading_depth": 1,
+                "unparented_count": 0,
+                "fragment_count": 0,
+                "table_rejoin_count": 0,
+                "warnings": ["no_structure_found"],
+            },
+        },
+    }
+
+
 def structured_output() -> dict[str, Any]:
     """Return a fresh output of a structured source: a node with children and text, and one leaf under it."""
     return {

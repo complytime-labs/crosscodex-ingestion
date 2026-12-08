@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator
 from crosscodex_ingestion.output_schema import SCHEMA_VERSION, OutputSchemaError, validate_output
 from crosscodex_ingestion.quality import measure_structure
 from crosscodex_ingestion.structured import TreeNode, emit_elements
-from tests.unit.output_samples import conforming_output, document_output, structured_output
+from tests.unit.output_samples import conforming_output, document_output, structured_output, unstructured_output
 from tests.unit.redos_helpers import assert_linear_in_child, measure_factors
 
 
@@ -929,8 +929,58 @@ class TestSchema18:
 
     def test_the_1_8_gate_states_its_rule(self):
         schema = json.loads(files("crosscodex_ingestion").joinpath("schemas/structured-output-v1.json").read_text())
-        gate = next(item for item in schema["allOf"] if "Since 1.8" in item.get("description", ""))
-        cause = gate["then"]["properties"]["metadata"]["properties"]["dropped"]["items"]["properties"]["cause"]
+        gates = [item for item in schema["allOf"] if "Since 1.8" in item.get("description", "")]
+        by_version = next(item for item in gates if "outside_structure" in item["description"])
+        properties = by_version["then"]["properties"]["metadata"]["properties"]
+        no_roles = next(item for item in gates if "no element role" in item["description"])
 
-        assert gate["description"]
-        assert cause["description"]
+        assert len(gates) == 2
+        assert properties["dropped"]["items"]["properties"]["cause"]["description"]
+        assert properties["structure_method"]["description"]
+        assert no_roles["then"]["properties"]["elements"]["items"]["properties"]["role"]["description"]
+
+    def test_an_unstructured_document_passes(self):
+        validate_output(unstructured_output())
+
+    def test_every_element_of_an_unstructured_document_may_lack_an_id(self):
+        output = unstructured_output()
+        assert all("id" not in element for element in output["elements"])
+
+        validate_output(output)
+
+    @pytest.mark.parametrize("role", ["group", "control", "section"])
+    def test_a_role_under_method_none_is_rejected(self, role):
+        output = unstructured_output()
+        output["elements"][1].update(id="x-1", role=role)
+
+        violation = _violation(output).violations[0]
+        assert (violation.element_index, violation.location.endswith(".role")) == (1, True)
+
+    def test_a_role_on_the_other_methods_is_still_accepted(self):
+        for method in ("heading", "table", "pattern"):
+            output = conforming_output()
+            output["metadata"]["structure_method"] = method
+
+            validate_output(output)
+
+    def test_method_none_needs_no_source_and_refuses_a_mapping_source(self):
+        output = unstructured_output()
+        output["metadata"]["source"] = document_output()["metadata"]["source"]
+
+        assert _violation(output).violations[0].location == "metadata.structure_method"
+
+    def test_v17_rejects_method_none(self):
+        output = _at_version(unstructured_output(), "1.7")
+
+        assert _violation(output).violations[0].location == "metadata.structure_method"
+
+    def test_v17_accepts_the_methods_it_had(self):
+        output = _at_version(conforming_output(), "1.7")
+
+        validate_output(output)
+
+    def test_an_unknown_method_is_still_rejected(self):
+        output = unstructured_output()
+        output["metadata"]["structure_method"] = "guess"
+
+        assert _violation(output).violations[0].location == "metadata.structure_method"

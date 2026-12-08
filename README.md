@@ -86,7 +86,9 @@ Conversion is asynchronous. A completed document's `structuredJsonUri` (grpcurl 
 instead of `content` to have the service fetch a URL. `tenant_id` must be a valid identifier (see
 [Identifiers](docs/usage/configuration.md#identifiers)). For JSON, CSV or XLSX, also set `"mapping"` (see
 [Structured sources](docs/usage/structured-sources.md)). For PDF, DOCX, HTML or TXT it is optional (see
-[Document mappings](#document-mappings)).
+[Document mappings](#document-mappings)). A PDF, DOCX, HTML or TXT document in which the fallback finds no
+structure fails with the reason `no_structure`; set `"allow_unstructured": true` to get its converted content back
+unstructured instead, for the caller to find the controls (see [Output format](docs/usage/output-format.md#unstructured-documents)).
 
 ## Document mappings
 
@@ -207,10 +209,20 @@ Errors from a mapping never quote document text: they give mapping paths and num
 
 ## Upgrading
 
-### Schema 1.8: text the structurer left out is reported
+### Schema 1.8: text the structurer left out is reported, and `allow_unstructured`
 
-- **Strict validators need the 1.8 schema copy.** `metadata.dropped[].cause` gains `outside_structure`. Older
-  schema copies reject a 1.8 output that has it. 1.0 to 1.7 outputs still validate against the 1.8 copy.
+- **Strict validators need the 1.8 schema copy.** `metadata.dropped[].cause` gains `outside_structure`, and
+  `metadata.structure_method` gains `none`. Older schema copies reject a 1.8 output that has either. 1.0 to 1.7
+  outputs still validate against the 1.8 copy.
+- **New request field `allow_unstructured` (`ConvertDocumentRequest`, field 6, default `false`).** Unchanged by
+  default: a document in which the fallback structurer finds no headings, tables or numbered lines still fails with
+  `ERROR_CODE_INVALID_ARGUMENT` and the reason `no_structure`. With `true` the conversion succeeds with
+  `metadata.structure_method` `none`: the elements are the converted layout in document order with no `role` or `id`,
+  and `metadata.structure.warnings` has `no_structure_found`. The caller must find the controls itself. It is ignored
+  with a `mapping` (a mapping that does not fit still fails), and a document with no text (`no_content`) or whose
+  guessed controls repeat an ID (`repeated_ids`) still fails. The service gains no model access.
+- **Readers must handle `none`.** A consumer that reads `role` and `id` from every element of a document output
+  would find neither. Branch on `structure_method`, and treat only `none` as layout to be structured by the caller.
 - **Pattern-guessed documents now carry body text.** A document whose controls are numbered lines
   (`1. Account Management`) used to keep only the numbered line, so the paragraphs under it vanished and
   `metadata.dropped` was empty. A numbered line and the lines after it, up to the next numbered line, are now one
