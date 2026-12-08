@@ -191,7 +191,7 @@ def test_171r3_has_no_furniture() -> None:
 
 def test_structure_after_repair_asvs() -> None:
     elements = _extracted(ASVS).elements
-    items, method = structure_layout(elements)
+    items, method, _ = structure_layout(elements)
     assert method == "heading"
     table = _joined(ASVS)[0]
     section = next(item for item in items if item.title.startswith("V10.4 "))

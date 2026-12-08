@@ -9,7 +9,7 @@
   "properties": {
     "schema_version": {
       "description": "MAJOR.MINOR version the output conforms to. This file validates every released 1.x: minors add fields that only their own version requires.",
-      "enum": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"]
+      "enum": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"]
     },
     "elements": {
       "description": "Document content in reading order.",
@@ -20,7 +20,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "schema_version": { "enum": ["1.4", "1.5", "1.6", "1.7"] } } },
+      "if": { "properties": { "schema_version": { "enum": ["1.4", "1.5", "1.6", "1.7", "1.8"] } } },
       "then": { "properties": { "metadata": { "required": ["structure_method"] } } }
     },
     {
@@ -51,7 +51,7 @@
     },
     {
       "description": "Since 1.5. metadata.structure carries table_rejoin_count.",
-      "if": { "properties": { "schema_version": { "enum": ["1.5", "1.6", "1.7"] } } },
+      "if": { "properties": { "schema_version": { "enum": ["1.5", "1.6", "1.7", "1.8"] } } },
       "then": { "properties": { "metadata": { "properties": { "structure": { "required": ["table_rejoin_count"] } } } } }
     },
     {
@@ -65,6 +65,46 @@
                 "items": { "properties": { "type": { "enum": ["heading", "table", "row", "furniture", "paragraph"] } } }
               },
               "source": { "properties": { "kind": { "const": "structured" } } }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Since 1.8. A document handed back unstructured (structure_method none) has no element role: its elements are the layout the converter produced.",
+      "if": {
+        "required": ["metadata"],
+        "properties": { "metadata": { "required": ["structure_method"], "properties": { "structure_method": { "const": "none" } } } }
+      },
+      "then": {
+        "properties": {
+          "elements": {
+            "items": { "properties": { "role": { "description": "Not allowed under structure_method none.", "not": {} } } }
+          }
+        }
+      }
+    },
+    {
+      "description": "Since 1.8. The dropped cause outside_structure and the structure_method none are not allowed below 1.8.",
+      "if": { "properties": { "schema_version": { "enum": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"] } } },
+      "then": {
+        "properties": {
+          "metadata": {
+            "properties": {
+              "dropped": {
+                "items": {
+                  "properties": {
+                    "cause": {
+                      "description": "outside_structure is not allowed below schema_version 1.8.",
+                      "not": { "const": "outside_structure" }
+                    }
+                  }
+                }
+              },
+              "structure_method": {
+                "description": "none is not allowed below schema_version 1.8.",
+                "not": { "const": "none" }
+              }
             }
           }
         }
@@ -235,8 +275,8 @@
         "page": { "$ref": "#/$defs/page" },
         "reason": { "$ref": "#/$defs/nonBlankString" },
         "cause": {
-          "description": "Since 1.7, and required from it. Why the content was dropped. unreadable, export_failed and emptied mean content was lost; the other five are routine removals.",
-          "enum": ["rejoin_header", "page_furniture", "declared_drop", "empty", "too_short", "unreadable", "export_failed", "emptied"]
+          "description": "Since 1.7, and required from it. Why the content was dropped. unreadable, export_failed and emptied mean content was lost, and since 1.8 so does outside_structure (text no control of the fallback structurer holds); the other five are routine removals.",
+          "enum": ["rejoin_header", "page_furniture", "declared_drop", "empty", "too_short", "unreadable", "export_failed", "emptied", "outside_structure"]
         },
         "body_row_count": {
           "description": "Since 1.7. Body rows of a table dropped as unreadable, not controls; the header row is not counted. Only a table entry with cause unreadable has it, and it must.",
@@ -287,8 +327,8 @@
         "structure": { "$ref": "#/$defs/structure" },
         "html_profile": { "$ref": "#/$defs/htmlProfile" },
         "structure_method": {
-          "description": "Since 1.4, and required from it. How the elements' structure was found: mapping, through the mapping in source.mapping; heading, table or pattern, the fallback structurer tier that found it in a document's layout.",
-          "enum": ["mapping", "heading", "table", "pattern"]
+          "description": "Since 1.4, and required from it. How the elements' structure was found: mapping, through the mapping in source.mapping; heading, table or pattern, the fallback structurer tier that found it in a document's layout; since 1.8 also none, a document the fallback structurer found no structure in, returned as the layout the converter produced (no element has a role).",
+          "enum": ["mapping", "heading", "table", "pattern", "none"]
         }
       },
       "allOf": [

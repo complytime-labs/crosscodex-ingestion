@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator
 from crosscodex_ingestion.output_schema import SCHEMA_VERSION, OutputSchemaError, validate_output
 from crosscodex_ingestion.quality import measure_structure
 from crosscodex_ingestion.structured import TreeNode, emit_elements
-from tests.unit.output_samples import conforming_output, document_output, structured_output
+from tests.unit.output_samples import conforming_output, document_output, structured_output, unstructured_output
 from tests.unit.redos_helpers import assert_linear_in_child, measure_factors
 
 
@@ -24,13 +24,13 @@ def _at_version(output: dict, version: str) -> dict:
     """*output* declared as *version*, without the fields added after it: structure_method (1.4),
     structure.table_rejoin_count (1.5), and the cause and body_row_count of dropped entries (1.7)."""
     output["schema_version"] = version
-    if version != "1.7":
+    if version not in ("1.7", "1.8"):
         for entry in output["metadata"]["dropped"]:
             entry.pop("cause", None)
             entry.pop("body_row_count", None)
-    if version not in ("1.5", "1.6", "1.7"):
+    if version not in ("1.5", "1.6", "1.7", "1.8"):
         output["metadata"].get("structure", {}).pop("table_rejoin_count", None)
-    if version not in ("1.4", "1.5", "1.6", "1.7"):
+    if version not in ("1.4", "1.5", "1.6", "1.7", "1.8"):
         output["metadata"].pop("structure_method")
     return output
 
@@ -271,8 +271,8 @@ class TestReferenceViolations:
 class TestStructuredSourceFields:
     """Schema 1.1 adds source ids, titles, properties and metadata.source, all optional."""
 
-    def test_this_service_emits_1_7(self):
-        assert SCHEMA_VERSION == "1.7"
+    def test_this_service_emits_1_8(self):
+        assert SCHEMA_VERSION == "1.8"
 
     def test_structured_output_passes(self):
         validate_output(structured_output())
@@ -570,7 +570,7 @@ class TestSchema16:
         validate_output(output)
 
     def test_document_output_is_at_the_current_version(self):
-        assert document_output()["schema_version"] == SCHEMA_VERSION == "1.7"
+        assert document_output()["schema_version"] == SCHEMA_VERSION == "1.8"
 
     def test_v15_rejects_a_document_source(self):
         output = document_output()
@@ -662,6 +662,7 @@ CAUSES = (
     "unreadable",
     "export_failed",
     "emptied",
+    "outside_structure",
 )
 INT32_MAX = 2147483647
 
@@ -895,3 +896,91 @@ class TestSectionRole:
         ]
         assert "under a control" in error.violations[0].reason
         assert "Title" not in str(error)
+
+
+class TestSchema18:
+    """Schema 1.8 adds the dropped cause outside_structure."""
+
+    @pytest.mark.parametrize("type_", ["heading", "table", "paragraph"])
+    def test_outside_structure_is_accepted_for_the_types_it_is_reported_for(self, type_):
+        validate_output(_with_dropped(_entry(type_, "outside_structure")))
+
+    def test_v17_rejects_outside_structure(self):
+        output = _at_version(_with_dropped(_entry("paragraph", "outside_structure")), "1.7")
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0].cause"
+
+    def test_v17_still_accepts_its_own_causes(self):
+        output = _at_version(_with_dropped(_entry("paragraph", "too_short")), "1.7")
+
+        validate_output(output)
+
+    def test_v18_still_requires_the_fields_earlier_minors_made_required(self):
+        output = conforming_output()
+        del output["metadata"]["structure_method"]
+        del output["metadata"]["structure"]["table_rejoin_count"]
+        output["metadata"]["dropped"] = [{"type": "heading", "page": 1, "reason": "removed"}]
+
+        assert {v.location for v in _violation(output).violations} == {
+            "metadata",
+            "metadata.structure",
+            "metadata.dropped[0]",
+        }
+
+    def test_the_1_8_gate_states_its_rule(self):
+        schema = json.loads(files("crosscodex_ingestion").joinpath("schemas/structured-output-v1.json").read_text())
+        gates = [item for item in schema["allOf"] if "Since 1.8" in item.get("description", "")]
+        by_version = next(item for item in gates if "outside_structure" in item["description"])
+        properties = by_version["then"]["properties"]["metadata"]["properties"]
+        no_roles = next(item for item in gates if "no element role" in item["description"])
+
+        assert len(gates) == 2
+        assert properties["dropped"]["items"]["properties"]["cause"]["description"]
+        assert properties["structure_method"]["description"]
+        assert no_roles["then"]["properties"]["elements"]["items"]["properties"]["role"]["description"]
+
+    def test_an_unstructured_document_passes(self):
+        validate_output(unstructured_output())
+
+    def test_every_element_of_an_unstructured_document_may_lack_an_id(self):
+        output = unstructured_output()
+        assert all("id" not in element for element in output["elements"])
+
+        validate_output(output)
+
+    @pytest.mark.parametrize("role", ["group", "control", "section"])
+    def test_a_role_under_method_none_is_rejected(self, role):
+        output = unstructured_output()
+        output["elements"][1].update(id="x-1", role=role)
+
+        violation = _violation(output).violations[0]
+        assert (violation.element_index, violation.location.endswith(".role")) == (1, True)
+
+    def test_a_role_on_the_other_methods_is_still_accepted(self):
+        for method in ("heading", "table", "pattern"):
+            output = conforming_output()
+            output["metadata"]["structure_method"] = method
+
+            validate_output(output)
+
+    def test_method_none_needs_no_source_and_refuses_a_mapping_source(self):
+        output = unstructured_output()
+        output["metadata"]["source"] = document_output()["metadata"]["source"]
+
+        assert _violation(output).violations[0].location == "metadata.structure_method"
+
+    def test_v17_rejects_method_none(self):
+        output = _at_version(unstructured_output(), "1.7")
+
+        assert _violation(output).violations[0].location == "metadata.structure_method"
+
+    def test_v17_accepts_the_methods_it_had(self):
+        output = _at_version(conforming_output(), "1.7")
+
+        validate_output(output)
+
+    def test_an_unknown_method_is_still_rejected(self):
+        output = unstructured_output()
+        output["metadata"]["structure_method"] = "guess"
+
+        assert _violation(output).violations[0].location == "metadata.structure_method"

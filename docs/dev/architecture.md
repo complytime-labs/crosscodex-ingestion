@@ -91,9 +91,19 @@ Its result goes through the same `emit_elements` as structured sources, so one o
   rlimit-sandboxed subprocess a runaway regex meets the CPU and wall-clock kill instead of stalling the
   service. Every regex is ASCII-only and listed in `fallback.REGEXES`; `test_fallback_adapter.py` checks the
   flags and `test_fallback_redos.py` checks that match time stays linear.
-- **No outcome leaves the sandbox as text.** The worker signals "no structure" and "repeated IDs" by exit
+- **No outcome leaves the sandbox as text.** The worker signals "no content", "no structure" and "repeated IDs" by exit
   code (the parent reads the winning tier's name from a file and accepts only the three known names), and the parent builds the
   client message from the format and registry mapping IDs, never from the document.
+- **Nothing is dropped silently, and it departs from Go in two places.** The pattern tier keeps the lines after
+  a numbered line as that control's text, and `structure_layout` returns the layout elements no control holds, which
+  the worker records as `outside_structure` dropped entries. Both are pinned by tests
+  (`tests/unit/fallback_golden.py`, `test_fallback_outside.py`); the design is in
+  [docs/output-schema.md](../output-schema.md#18-text-the-structurer-left-out-and-documents-handed-back-unstructured).
+- **A document with no structure can be handed back (`allow_unstructured`, schema 1.8).** The service has no model
+  access, so the choice to refuse or to return the layout belongs to the caller. Only the no-structure outcome is
+  affected: the worker emits the extractor's elements as they are (structure_method `none`, no role) instead of exiting
+  `NO_STRUCTURE_EXIT_CODE`. The flag travels in the job metadata from `service.ConvertDocument` to the worker's stdin
+  and is dropped when a mapping is given.
 - **It has no tuning.** The cascade is frozen at crosscodex's default structuring settings (heading repeats
   over 3 dropped, decomposition at 40 words, no keyword filter or print-artefact patterns). The service
   version plus `structure_method` reproduces a result, which an environment variable would break because
@@ -161,6 +171,20 @@ IDs in its messages. Semantics are in the mapping schema's descriptions and the 
 - **Acceptance.** `task test:acceptance` runs the full-document comparison against the publishers' structured
   releases (downloads the ASVS PDF, which is not committed); the pinned expectations are in
   `tests/fixtures/layout/`.
+
+## Error reasons
+
+`error_reason.py` (standard library only) holds `ErrorReason`, the closed set behind `Error.details["reason"]`,
+and `ReasonedValueError`, a `ValueError` that carries one. Each caller-fixable failure raises a
+`ReasonedValueError` at its own site (`security.py`, `converter.py`, `worker.py`; `StructuredSourceError` derives
+it from its subject), and `run_conversion` records `details = {"reason": ...}` for it. There is deliberately no default: a plain
+`ValueError` stays `INVALID_ARGUMENT` with no reason, so a missing one is visible instead of mislabelled. A
+new `ValueError` site on the request path needs a reason (add a value if none fits, and say so in the README's
+"Upgrading"); `tests/unit/test_error_reason.py` pins the set, each site, and the consumer docs.
+
+The two refusals made before a job exists (`mapping_unknown`, and a URL that needs no DNS to refuse) have no
+`Error` to carry details, so `service.ConvertDocument` sends the reason as the trailing-metadata entry
+`x-error-reason` of the abort. `DocumentLimitError` (`RESOURCE_EXHAUSTED`) and everything internal have no reason.
 
 ## Dropped entries
 

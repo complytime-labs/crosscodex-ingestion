@@ -8,6 +8,37 @@ FIXTURES = Path(__file__).parent.parent / "fixtures" / "fallback"
 _ALLOWED_PROPS = {"label", "parent-id"}
 
 
+# Deliberate departure from Go, pinned here and nowhere else: the pattern tier keeps the lines after a numbered
+# line, up to the next one, as that control's text, and the rest of the numbered line as its title
+# (fallback.tier_pattern). Go's golden holds the numbered line alone. Per case, the items whose (title, text)
+# therefore differ from the golden, by ID; every other field, and every other item, must still equal it.
+PATTERN_BODY_DEPARTURES: dict[str, dict[str, tuple[str, str]]] = {
+    "heading-all-furniture": {
+        "Section 1": ("prose line under the header", "Page footer\n\nFooter filler 1\n\nRunning header"),
+        "Section 2": ("prose line under the header", "Page footer\n\nFooter filler 2\n\nRunning header"),
+        "Section 3": ("prose line under the header", "Page footer\n\nFooter filler 3\n\nRunning header"),
+        "Section 4": ("prose line under the header", "Page footer\n\nFooter filler 4"),
+    },
+    "pattern-priority": {
+        "1.1": ("Dotted first", "4. Plain fourth"),
+        "1.2": ("Dotted second", "5. Plain fifth"),
+        "1.3": ("Dotted third", "6. Plain sixth"),
+    },
+    "probe-pattern-lines": {
+        "1.4": (
+            "Padded with vertical tab",
+            "\x1c1.5 Padded with file separator, which Go does not trim\n\n"
+            "\u06611.6 Arabic-Indic digit before the number",
+        ),
+    },
+}
+
+
+def departed(case: str, id_: str, title: str, text: str) -> tuple[str, str]:
+    """The (title, text) the port must produce for item *id_* of *case*, given the golden's *title* and *text*."""
+    return PATTERN_BODY_DEPARTURES.get(case, {}).get(id_, (title, text))
+
+
 def load_case(name: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Return (input elements, golden) of one fixture case."""
     case = FIXTURES / name

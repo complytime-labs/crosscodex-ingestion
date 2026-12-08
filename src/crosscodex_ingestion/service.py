@@ -8,6 +8,7 @@ import grpc
 
 from crosscodex_ingestion.config import IngestionSettings
 from crosscodex_ingestion.dispatch import DispatchBackend
+from crosscodex_ingestion.error_reason import REASON_METADATA_KEY, ErrorReason, ReasonedValueError
 from crosscodex_ingestion.listing import ListQueryError, parse_list_options
 from crosscodex_ingestion.mapping import MappingRegistry
 from crosscodex_ingestion.metrics import DOC_SIZE, ERRORS_TOTAL, REQUESTS_TOTAL
@@ -88,8 +89,12 @@ class IngestionServiceServicer(ingestion_pb2_grpc.IngestionServiceServicer):
         if has_source_uri:
             try:
                 validate_url_without_dns(request.source_uri)
-            except ValueError as exc:
-                await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+            except ReasonedValueError as exc:
+                await context.abort(
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    str(exc),
+                    trailing_metadata=((REASON_METADATA_KEY, exc.reason.value),),
+                )
 
         # Validate document size if content is provided
         if has_content:
@@ -117,6 +122,8 @@ class IngestionServiceServicer(ingestion_pb2_grpc.IngestionServiceServicer):
             metadata["format_version"] = request.metadata.format_version
         if request.metadata.source_uri:
             metadata["source_uri"] = request.metadata.source_uri
+        if request.allow_unstructured:
+            metadata["allow_unstructured"] = True
         if request.mapping:
             mapping = self._mappings.get(request.mapping)
             if mapping is None:
@@ -127,7 +134,9 @@ class IngestionServiceServicer(ingestion_pb2_grpc.IngestionServiceServicer):
                     else "No mappings are registered on this server."
                 )
                 await context.abort(
-                    grpc.StatusCode.INVALID_ARGUMENT, f"Unknown mapping {request.mapping[:64]!r}. {known}"
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    f"Unknown mapping {request.mapping[:64]!r}. {known}",
+                    trailing_metadata=((REASON_METADATA_KEY, ErrorReason.MAPPING_UNKNOWN.value),),
                 )
                 raise RuntimeError("unreachable")
             # The worker re-checks the hash: in distributed mode it may run another deployment's mappings.

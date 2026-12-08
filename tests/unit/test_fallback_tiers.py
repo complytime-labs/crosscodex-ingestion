@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from crosscodex_ingestion.fallback import Item, adapt_layout, tier_heading, tier_pattern, tier_table
-from tests.unit.fallback_golden import FIXTURES, load_case
+from tests.unit.fallback_golden import FIXTURES, departed, load_case
 
 TIERS = {"heading": tier_heading, "table": tier_table, "pattern": tier_pattern}
 # Go's cascade order after the (unported) custom-regex tier.
@@ -64,7 +64,9 @@ def test_matches_go_golden(case: str) -> None:
     elements, golden = load_case(case)
     tier, items = run_cascade(elements)
     assert tier == golden["tier"]
-    assert [(i.id, i.title) for i in items] == [(g["ID"], g["Title"]) for g in golden["items"]]
+    assert [(i.id, i.title) for i in items] == [
+        (g["ID"], departed(case, g["ID"], g["Title"], g["Text"])[0]) for g in golden["items"]
+    ]
 
 
 def test_heading_all_furniture_does_not_win() -> None:

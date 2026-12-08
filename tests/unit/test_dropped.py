@@ -10,9 +10,10 @@ from typing import Any
 
 import pytest
 
-from crosscodex_ingestion import document_mapping, extractor
+from crosscodex_ingestion import document_mapping, extractor, fallback
 from crosscodex_ingestion.dropped import Cause, dropped_entry
 from crosscodex_ingestion.extractor import extract_elements
+from crosscodex_ingestion.fallback import outside_structure_entries, structure_layout
 from crosscodex_ingestion.output_schema import validate_output
 from tests.unit import test_document_mapping as mapping_specs
 from tests.unit import test_extractor as extractor_specs
@@ -96,6 +97,15 @@ def _emptied() -> list[dict]:
     return mapping_specs._apply(elements, mapping_specs._mapping(group_levels=2)).dropped
 
 
+def _outside_structure() -> list[dict]:
+    layout = [
+        {"element_id": f"e-{n}", "type": "paragraph", "content": text, "page": 1, "level": None, "parent_id": None}
+        for n, text in enumerate(["Preface", "1. One", "2. Two", "3. Three"])
+    ]
+    _, method, outside = structure_layout(layout)
+    return outside_structure_entries(layout, outside, method)
+
+
 # One real conversion per cause: a cause no scenario can produce is a cause no drop site states.
 SCENARIOS: list[tuple[Cause, Callable[[], list[dict]]]] = [
     (Cause.REJOIN_HEADER, _rejoin_header),
@@ -106,6 +116,7 @@ SCENARIOS: list[tuple[Cause, Callable[[], list[dict]]]] = [
     (Cause.UNREADABLE, _unreadable),
     (Cause.EXPORT_FAILED, _export_failed),
     (Cause.EMPTIED, _emptied),
+    (Cause.OUTSIDE_STRUCTURE, _outside_structure),
 ]
 
 
@@ -185,6 +196,17 @@ class TestReasonTemplates:
         reason = getattr(module, name).format(**{field: _worst_case(field) for field in fields})
         output = conforming_output()
         output["metadata"]["dropped"] = [dropped_entry("heading", INT32_MAX, Cause.EMPTY, reason)]
+
+        validate_output(output)
+        assert len(reason) <= 256
+
+
+class TestOutsideStructureReasons:
+    @pytest.mark.parametrize("method", sorted(fallback._OUTSIDE_REASONS))
+    def test_each_reason_fits_the_reason_bound(self, method):
+        reason = fallback._OUTSIDE_REASONS[method]
+        output = conforming_output()
+        output["metadata"]["dropped"] = [dropped_entry("paragraph", 1, Cause.OUTSIDE_STRUCTURE, reason)]
 
         validate_output(output)
         assert len(reason) <= 256

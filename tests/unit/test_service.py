@@ -8,6 +8,7 @@ import pytest
 from prometheus_client import REGISTRY as PROMETHEUS_REGISTRY
 
 from crosscodex_ingestion.config import IngestionSettings
+from crosscodex_ingestion.error_reason import REASON_METADATA_KEY
 from crosscodex_ingestion.listing import parse_list_options
 from crosscodex_ingestion.mapping import MappingRegistry, load_registry
 from crosscodex_ingestion.nats_connection import NatsConnection, NatsUnavailableError
@@ -30,17 +31,19 @@ class MockServicerContext:
         self.aborted = False
         self.abort_code = None
         self.abort_details = None
+        self.abort_trailing_metadata = ()
         self._auth = auth or {}
 
     def auth_context(self) -> dict[str, list[bytes]]:
         """Return the gRPC auth context; empty, as on a plaintext port, unless a test supplies one."""
         return self._auth
 
-    async def abort(self, code: grpc.StatusCode, details: str):
+    async def abort(self, code: grpc.StatusCode, details: str, trailing_metadata=()):
         """Capture abort call and stop processing, as grpc.aio does."""
         self.aborted = True
         self.abort_code = code
         self.abort_details = details
+        self.abort_trailing_metadata = trailing_metadata
         raise grpc.RpcError(f"{code}: {details}")
 
 
@@ -268,6 +271,30 @@ class TestConvertWithMapping:
         assert (dispatched["mapping_id"], dispatched["mapping_sha256"]) == (asvs.id, asvs.sha256)
 
     @pytest.mark.asyncio
+    async def test_allow_unstructured_is_recorded_and_dispatched(self, servicer, mock_dispatch, state_backend):
+        request = ingestion_pb2.ConvertDocumentRequest(
+            tenant_context=common_pb2.TenantContext(tenant_id="tenant-a"), content=b"%PDF-1.4", allow_unstructured=True
+        )
+
+        response = await servicer.ConvertDocument(request, MockServicerContext())
+
+        record = await state_backend.get("tenant-a", response.document_id)
+        assert record.metadata["allow_unstructured"] is True
+        assert mock_dispatch.dispatch.call_args.kwargs["metadata"]["allow_unstructured"] is True
+
+    @pytest.mark.asyncio
+    async def test_without_allow_unstructured_nothing_is_recorded(self, servicer, mock_dispatch, state_backend):
+        request = ingestion_pb2.ConvertDocumentRequest(
+            tenant_context=common_pb2.TenantContext(tenant_id="tenant-a"), content=b"%PDF-1.4"
+        )
+
+        response = await servicer.ConvertDocument(request, MockServicerContext())
+
+        record = await state_backend.get("tenant-a", response.document_id)
+        assert "allow_unstructured" not in record.metadata
+        assert "allow_unstructured" not in mock_dispatch.dispatch.call_args.kwargs["metadata"]
+
+    @pytest.mark.asyncio
     async def test_without_mapping_nothing_is_recorded(self, servicer, mock_dispatch, state_backend):
         request = ingestion_pb2.ConvertDocumentRequest(
             tenant_context=common_pb2.TenantContext(tenant_id="tenant-a"), content=b"%PDF-1.4"
@@ -296,6 +323,7 @@ class TestConvertWithMapping:
             "nist-csf-2.0-core-xlsx, nist-sp800-53b-pdf, nist-sp800-53r5-catalog-xlsx, owasp-asvs-5.0.0-csv, "
             "owasp-asvs-5.0.0-json, owasp-asvs-5.0.0-pdf."
         )
+        assert context.abort_trailing_metadata == ((REASON_METADATA_KEY, "mapping_unknown"),)
         mock_dispatch.dispatch.assert_not_called()
         assert (await state_backend.list_documents("tenant-a", _ALL))[0] == []
 
@@ -722,6 +750,7 @@ class TestSourceUriValidation:
             await servicer.ConvertDocument(request, context)
 
         assert context.abort_code == grpc.StatusCode.INVALID_ARGUMENT
+        assert context.abort_trailing_metadata == ((REASON_METADATA_KEY, "source_url_refused"),)
         mock_dispatch.dispatch.assert_not_called()
         records, _ = await state_backend.list_documents("", _ALL)
         assert records == []

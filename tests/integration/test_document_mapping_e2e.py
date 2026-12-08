@@ -204,6 +204,7 @@ async def test_mapping_that_matches_nothing_fails_with_the_problems_and_stores_n
     )
     assert document.error.message == f"Problem in document (mapping eurlex-gdpr-definitions-html): {problem}"
     assert dict(document.error.details) == {
+        "reason": "mapping_no_fit",
         "mapping": "eurlex-gdpr-definitions-html",
         "count": "1",
         "problem.1": problem,

@@ -16,13 +16,23 @@ Rules that keep this port byte-for-byte equal to Go (the goldens under tests/fix
 - Whitespace in document text is Go's unicode.IsSpace, not Python's: use go_trim_space and go_fields,
   never str.strip() or str.split() on document text.
 - Every pattern is listed in REGEXES so one test can check the flags.
+
+Deliberate departures from Go, each pinned by a test (tests/unit/test_fallback_parity.py):
+
+- Decomposition nests each clause under its nearest enclosing section (see `decompose_text`).
+- The pattern tier keeps the lines that follow a numbered line, up to the next one, as that control's text
+  (see `tier_pattern`). Go keeps the numbered line alone, so a document of numbered titles over body
+  paragraphs lost every body.
+- Nothing is dropped silently: `structure_layout` also names the layout elements no control holds, and
+  `outside_structure_entries` turns them into `metadata.dropped` entries.
 """
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+from crosscodex_ingestion.dropped import Cause, dropped_entry
 from crosscodex_ingestion.structured import TreeNode
 
 # Go's strings.TrimSpace/Fields use unicode.IsSpace: \t \n \v \f \r space U+0085 U+00A0, and for other
@@ -137,13 +147,20 @@ class LayoutDoc:
     """What the Go tiers consume (oscal.StructuredDoc), plus the page of each raw_text line.
 
     line_pages[i] is the page of the element that line i of raw_text.split("\\n") came from. The blank
-    line that joins two elements belongs to the element before it.
+    line that joins two elements belongs to the element before it. line_elements[i] is that element's index
+    in the layout.
+
+    section_elements[k] holds the layout indexes of section k's heading and of every element under it;
+    table_elements[k] is the layout index of table k's element. Both feed `Item.sources`.
     """
 
     sections: list[Section]
     tables: list[Table]
     raw_text: str
     line_pages: list[int | None]
+    line_elements: list[int] = field(default_factory=list)
+    section_elements: list[list[int]] = field(default_factory=list)
+    table_elements: list[int] = field(default_factory=list)
 
 
 def adapt_layout(elements: list[dict[str, Any]]) -> LayoutDoc:
@@ -159,6 +176,9 @@ def adapt_layout(elements: list[dict[str, Any]]) -> LayoutDoc:
     section_of: dict[str, int] = {}
     raw: list[str] = []
     line_pages: list[int | None] = []
+    line_elements: list[int] = []
+    section_elements: list[list[int]] = []
+    table_elements: list[int] = []
 
     for i, e in enumerate(elements):
         content: str = e["content"]
@@ -178,24 +198,37 @@ def adapt_layout(elements: list[dict[str, Any]]) -> LayoutDoc:
 
         if raw:
             line_pages.append(line_pages[-1])  # the blank line of the "\n\n" join
+            line_elements.append(line_elements[-1])
         raw.append(content)
         line_pages.extend([page] * (content.count("\n") + 1))
+        line_elements.extend([i] * (content.count("\n") + 1))
 
         if e["type"] == "heading":
             section_of[e["element_id"]] = len(sections)
             sections.append(Section(level=e["level"], title=content, text="", page=page))
             section_text.append([])
+            section_elements.append([i])
             continue
         if e["type"] == "table":
             tables.append(_parse_markdown_table(i, content, page, e.get("row_pages")))
+            table_elements.append(i)
         if parent_id is not None:
             section_text[section_of[parent_id]].append(content)
+            section_elements[section_of[parent_id]].append(i)
 
     with_text = [
         Section(level=s.level, title=s.title, text="\n\n".join(parts), page=s.page)
         for s, parts in zip(sections, section_text, strict=True)
     ]
-    return LayoutDoc(sections=with_text, tables=tables, raw_text="\n\n".join(raw), line_pages=line_pages)
+    return LayoutDoc(
+        sections=with_text,
+        tables=tables,
+        raw_text="\n\n".join(raw),
+        line_pages=line_pages,
+        line_elements=line_elements,
+        section_elements=section_elements,
+        table_elements=table_elements,
+    )
 
 
 def _parse_markdown_table(i: int, content: str, page: int | None, row_pages: list[int | None] | None) -> Table:
@@ -270,7 +303,9 @@ def _split_markdown_row(line: str) -> list[str]:
 class Item:
     """A control item a tier extracted (oscal.ControlItem). cls is "requirement" or "section".
 
-    page is the layout page the item came from, None when unknown; Go has no such field.
+    page is the layout page the item came from, None when unknown; Go has no such field. sources are the
+    layout indexes of the elements whose text the item holds (Go has no such field either); a layout
+    element in no item's sources is outside the structure.
     """
 
     id: str
@@ -280,6 +315,7 @@ class Item:
     parent_id: str
     props: dict[str, str]
     page: int | None
+    sources: tuple[int, ...] = field(default=(), compare=False, repr=False)
 
 
 # Go's TierHeading default for MaxHeadingRepeats; the fallback does not expose it.
@@ -299,7 +335,7 @@ def tier_heading(doc: LayoutDoc) -> list[Item] | None:
     for sec in doc.sections:
         counts[sec.title] = counts.get(sec.title, 0) + 1
     items = [
-        Item(f"sec-{i + 1}", sec.title, sec.text, "requirement", "", {}, sec.page)
+        Item(f"sec-{i + 1}", sec.title, sec.text, "requirement", "", {}, sec.page, tuple(doc.section_elements[i]))
         for i, sec in enumerate(doc.sections)
         if counts[sec.title] <= _MAX_HEADING_REPEATS
     ]
@@ -313,7 +349,7 @@ def tier_table(doc: LayoutDoc) -> list[Item] | None:
     """
     items: list[Item] = []
     row_number = 0
-    for table in doc.tables:
+    for table_index, table in enumerate(doc.tables):
         # A row_pages that does not cover the header plus every body row cannot be aligned: use the table page.
         aligned = table.row_pages is not None and len(table.row_pages) == len(table.rows) + 1
         for row_index, row in enumerate(table.rows):
@@ -325,20 +361,42 @@ def tier_table(doc: LayoutDoc) -> list[Item] | None:
             use_first = first != "" and len(first.encode("utf-8")) < _MAX_TABLE_ID_BYTES
             item_id = first if use_first else f"tbl-{row_number}"
             page = table.row_pages[row_index + 1] if aligned and table.row_pages else table.page
-            items.append(Item(item_id, "", " | ".join(row), "requirement", "", {}, page))
+            items.append(
+                Item(item_id, "", " | ".join(row), "requirement", "", {}, page, (doc.table_elements[table_index],))
+            )
     return items or None
 
 
 def tier_pattern(doc: LayoutDoc) -> list[Item] | None:
     """Items from the first numbering pattern that starts at least 3 non-blank lines (Go: TierPattern).
 
-    A line is matched after trimming; the item ID is the matched prefix and the text the whole line.
+    A line is matched after trimming. A matched line and the lines after it, up to the next matched line,
+    are one item. Its ID is the matched prefix. With a body (the non-blank lines after the matched one) the
+    title is the rest of the matched line and the text is the body; without one the text is the whole
+    matched line and the title is empty, as in Go.
+
+    Deliberate departure from Go, which keeps the matched line alone: a document of numbered titles over
+    body paragraphs lost every body without a trace. Lines before the first match are in no item.
     """
-    lines = [(go_trim_space(line), page) for line, page in zip(doc.raw_text.split("\n"), doc.line_pages, strict=True)]
+    lines = [
+        (go_trim_space(line), page, element)
+        for line, page, element in zip(doc.raw_text.split("\n"), doc.line_pages, doc.line_elements, strict=True)
+    ]
     for regex in _PATTERN_TIER_REGEXES:
-        matched = [(m, line, page) for line, page in lines if line != "" and (m := regex.match(line))]
-        if len(matched) >= _MIN_PATTERN_MATCHES:
-            return [Item(go_trim_space(m.group(0)), "", line, "requirement", "", {}, page) for m, line, page in matched]
+        matched = [(index, m) for index, (line, _, _) in enumerate(lines) if line != "" and (m := regex.match(line))]
+        if len(matched) < _MIN_PATTERN_MATCHES:
+            continue
+        # An element with a line before the first match is only partly kept, so no item claims it.
+        lead = {element for line, _, element in lines[: matched[0][0]] if line != ""}
+        ends = [index for index, _ in matched[1:]] + [len(lines)]
+        items = []
+        for (start, m), end in zip(matched, ends, strict=True):
+            line, page, _ = lines[start]
+            body = go_trim_space("\n".join(text for text, _, _ in lines[start + 1 : end]))
+            title, text = (go_trim_space(line[m.end() :]), body) if body else ("", line)
+            sources = tuple(dict.fromkeys(e for text, _, e in lines[start:end] if text != "" and e not in lead))
+            items.append(Item(go_trim_space(m.group(0)), title, text, "requirement", "", {}, page, sources))
+        return items
     return None
 
 
@@ -432,12 +490,13 @@ class NoStructure(Exception):
     """No tier of the cascade found controls in the layout (Go: ErrStructureFailed or the paragraph tier)."""
 
 
-def structure_layout(elements: list[dict[str, Any]]) -> tuple[list[Item], str]:
+def structure_layout(elements: list[dict[str, Any]]) -> tuple[list[Item], str, list[int]]:
     """Run the heading, table and pattern tiers and decompose the winner's items (Go: StructureWithTier).
 
-    Returns the items in document order and the winning tier's name. A decomposed item is replaced by its
-    clauses, which take its title and page; an item that does not split keeps its trimmed text. (Go also
-    gives the clauses the item's ParentID; tier items have none, so that step is not ported.)
+    Returns the items in document order, the winning tier's name, and the indexes of the layout elements
+    with text that no item holds (see `outside_structure_entries`). A decomposed item is replaced by its
+    clauses, which take its title, page and sources; an item that does not split keeps its trimmed text.
+    (Go also gives the clauses the item's ParentID; tier items have none, so that step is not ported.)
     Raises NoStructure when there are no elements or no tier finds items, and LayoutError for a malformed
     layout.
     """
@@ -448,7 +507,9 @@ def structure_layout(elements: list[dict[str, Any]]) -> tuple[list[Item], str]:
     for method, tier in (("heading", tier_heading), ("table", tier_table), ("pattern", tier_pattern)):
         tier_items = tier(doc)
         if tier_items:
-            return _decompose_items(tier_items), method
+            held = {source for item in tier_items for source in item.sources}
+            outside = [i for i, e in enumerate(elements) if i not in held and go_trim_space(e["content"]) != ""]
+            return _decompose_items(tier_items), method, outside
     raise NoStructure("the layout has no headings, tables or numbered lines the fallback structurer can use")
 
 
@@ -464,8 +525,36 @@ def _decompose_items(tier_items: list[Item]) -> list[Item]:
         for clause in clauses:
             clause.title = item.title
             clause.page = item.page
+            clause.sources = item.sources
             result.append(clause)
     return result
+
+
+# Why each tier leaves layout elements out of its items; the dropped `reason` names no document text.
+_OUTSIDE_REASONS = {
+    "heading": "text outside every kept heading section (before the first heading, or under a heading that "
+    "repeats more than 3 times); not part of any control",
+    "table": "text outside the table rows the table tier reads; not part of any control",
+    "pattern": "text before the first numbered line of the winning pattern; not part of any control",
+}
+
+
+def outside_structure_entries(elements: list[dict[str, Any]], outside: list[int], method: str) -> list[dict[str, Any]]:
+    """The `metadata.dropped` entries for the layout *elements* at indexes *outside* (from structure_layout).
+
+    One entry per element, in document order, cause `outside_structure`: its text is in no control, so
+    this is content the structure lost. The type is the element's own when it is a heading or a table, else
+    `paragraph`; the reason is a fixed sentence for the winning tier *method*.
+    """
+    return [
+        dropped_entry(
+            elements[i]["type"] if elements[i]["type"] in ("heading", "table") else "paragraph",
+            elements[i].get("page"),
+            Cause.OUTSIDE_STRUCTURE,
+            _OUTSIDE_REASONS[method],
+        )
+        for i in outside
+    ]
 
 
 def to_tree(items: list[Item]) -> list[TreeNode]:

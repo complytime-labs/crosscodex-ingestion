@@ -86,7 +86,9 @@ Conversion is asynchronous. A completed document's `structuredJsonUri` (grpcurl 
 instead of `content` to have the service fetch a URL. `tenant_id` must be a valid identifier (see
 [Identifiers](docs/usage/configuration.md#identifiers)). For JSON, CSV or XLSX, also set `"mapping"` (see
 [Structured sources](docs/usage/structured-sources.md)). For PDF, DOCX, HTML or TXT it is optional (see
-[Document mappings](#document-mappings)).
+[Document mappings](#document-mappings)). A PDF, DOCX, HTML or TXT document in which the fallback finds no
+structure fails with the reason `no_structure`; set `"allow_unstructured": true` to get its converted content back
+unstructured instead, for the caller to find the controls (see [Output format](docs/usage/output-format.md#unstructured-documents)).
 
 ## Document mappings
 
@@ -206,6 +208,54 @@ Errors from a mapping never quote document text: they give mapping paths and num
 - **Reporting a vulnerability:** [SECURITY.md](SECURITY.md)
 
 ## Upgrading
+
+### Schema 1.8: text the structurer left out is reported, and `allow_unstructured`
+
+- **Strict validators need the 1.8 schema copy.** `metadata.dropped[].cause` gains `outside_structure`, and
+  `metadata.structure_method` gains `none`. Older schema copies reject a 1.8 output that has either. 1.0 to 1.7
+  outputs still validate against the 1.8 copy.
+- **New request field `allow_unstructured` (`ConvertDocumentRequest`, field 6, default `false`).** Unchanged by
+  default: a document in which the fallback structurer finds no headings, tables or numbered lines still fails with
+  `ERROR_CODE_INVALID_ARGUMENT` and the reason `no_structure`. With `true` the conversion succeeds with
+  `metadata.structure_method` `none`: the elements are the converted layout in document order with no `role` or `id`,
+  and `metadata.structure.warnings` has `no_structure_found`. The caller must find the controls itself. It is ignored
+  with a `mapping` (a mapping that does not fit still fails), and a document with no text (`no_content`) or whose
+  guessed controls repeat an ID (`repeated_ids`) still fails. The service gains no model access.
+- **Readers must handle `none`.** A consumer that reads `role` and `id` from every element of a document output
+  would find neither. Branch on `structure_method`, and treat only `none` as layout to be structured by the caller.
+- **Pattern-guessed documents now carry body text.** A document whose controls are numbered lines
+  (`1. Account Management`) used to keep only the numbered line, so the paragraphs under it vanished and
+  `metadata.dropped` was empty. A numbered line and the lines after it, up to the next numbered line, are now one
+  control: `id` the number, `title` the rest of the line, `text` the body. A control with no body keeps the line as
+  its `text` and has no `title`, as before.
+- **Text no control holds is now listed.** Text before the first numbered line, before the first heading, under a
+  heading skipped for repeating, or outside the table tier's rows has one `metadata.dropped` entry per element,
+  with the cause `outside_structure`. It is a loss, not a routine drop: treat any cause that is not one of the five
+  routine values as one, as for 1.7.
+- **Content hashes change.** Every guessed document's output differs from 1.7's in `schema_version` at least. A
+  pattern-guessed one also differs in `title` and `text`, and a pattern-, heading- or table-guessed one gains
+  `dropped` entries when text lay outside its controls, so consumers that key on a hash of the output must expect
+  new values. The `elements` of a heading- or table-guessed document are unchanged.
+
+See [Output format](docs/usage/output-format.md#document-structure).
+
+### Failures say why: `error.details["reason"]` (no schema change)
+
+- **What changed.** Every conversion that fails with `ERROR_CODE_INVALID_ARGUMENT` for a cause the caller can
+  fix now has `error.details["reason"]`, one of twelve fixed values: `unsupported_format`, `unreadable_document`,
+  `source_url_refused`, `hash_mismatch`, `mapping_unknown`, `mapping_format_mismatch`, `mapping_no_fit`,
+  `structured_source_invalid`, `structured_needs_mapping`, `repeated_ids`, `no_structure` and `no_content`.
+  The messages are unchanged apart from `no_content`, below.
+- **The set is a stable contract.** A value is never renamed; a new one is announced here. Treat an unknown
+  value as an invalid request of unknown cause. See [Error reasons](docs/usage/output-format.md#error-reasons).
+- **`mapping_unknown`, and a URL refused before a job exists, have no `Error`.** `ConvertDocument` aborts with
+  `INVALID_ARGUMENT`, and the reason is the trailing-metadata entry `x-error-reason`.
+- **An empty document now fails with `no_content`, not `no_structure`.** A document that converts to no text at
+  all (an empty text file, a blank PDF) used to fail with the no-controls message. It now fails with its own.
+- **`details` of a mapping or source failure gains a `reason` key** (`mapping_no_fit` for a document mapping,
+  `structured_source_invalid` for a JSON, CSV or XLSX source) beside `mapping`, `count`, `problem.<n>` and
+  `location.<n>`. Consumers that compare `details` for equality must allow it.
+- **No schema change:** `schema_version` stays 1.7.
 
 ### A document mapping now sets `metadata.title` (no schema change)
 

@@ -24,6 +24,7 @@ from crosscodex_ingestion.converter import (
     ConversionError,
     ConversionTimeout,
     DocumentLimitError,
+    NoDocumentContentError,
     NoDocumentStructureError,
     RepeatedControlIdsError,
     _document_mapping_error,
@@ -672,6 +673,7 @@ class TestConvertStructured:
             "missing or blank."
         )
         assert exc_info.value.details == {
+            "reason": "structured_source_invalid",
             "mapping": ASVS.id,
             "count": "1",
             "problem.1": "Node at Requirements[0] has no ID: field 'Shortcode' is missing or blank.",
@@ -911,8 +913,8 @@ class TestPlainText:
         with pytest.raises(NoDocumentStructureError):
             await self._convert_text(tmp_path, "data.txt", body)
 
-    async def test_empty_text_has_no_structure(self, tmp_path):
-        with pytest.raises(NoDocumentStructureError):
+    async def test_empty_text_has_no_content(self, tmp_path):
+        with pytest.raises(NoDocumentContentError):
             await self._convert_text(tmp_path, "empty.txt", "\n\n")
 
 
@@ -1052,6 +1054,20 @@ class TestNoStructure:
         assert CANARY not in str(excinfo.value)
 
     @patch("crosscodex_ingestion.converter.shutil.copy2")
+    async def test_no_content_exit_names_the_validated_format_and_ignores_an_error_file(self, mock_copy2):
+        worker = _document_worker(converter.NO_CONTENT_EXIT_CODE, f'{{"reason": "{CANARY}"}}'.encode())
+
+        with (
+            patch("crosscodex_ingestion.converter.asyncio.create_subprocess_exec", worker),
+            pytest.raises(NoDocumentContentError) as excinfo,
+        ):
+            await convert_document(f"/tmp/{CANARY}.pdf", "pdf", IngestionSettings(), PROFILES, MAPPINGS)
+
+        assert str(excinfo.value) == str(NoDocumentContentError("pdf"))
+        assert "pdf" in str(excinfo.value)
+        assert CANARY not in str(excinfo.value)
+
+    @patch("crosscodex_ingestion.converter.shutil.copy2")
     async def test_no_structure_exit_ignores_an_error_file(self, mock_copy2):
         worker = _document_worker(converter.NO_STRUCTURE_EXIT_CODE, f'{{"reason": "{CANARY}"}}'.encode())
 
@@ -1162,6 +1178,30 @@ class TestRealWorkerStructure:
         assert all(isinstance(e["id"], str) for e in result["elements"])
         # Measured on the layout, which has paragraphs only.
         assert (metadata["structure"]["heading_count"], metadata["structure"]["table_count"]) == (0, 0)
+
+    async def test_numbered_titles_over_body_paragraphs_keep_their_bodies(self, tmp_path):
+        text = (
+            "Preface before the first control.\n\n"
+            "1. Account Management\n\nManage accounts with care.\n\n"
+            "2. Access Enforcement\n\nEnforce access.\n\n"
+            "3. Audit Events\n\nLog events.\n\n"
+            "4. Session Control\n\nEnd idle sessions."
+        )
+
+        result = await self._convert_text(tmp_path, text)
+
+        validate_output(result)
+        assert result["metadata"]["structure_method"] == "pattern"
+        controls = {e["id"]: (e["title"], e["text"]) for e in result["elements"]}
+        assert controls == {
+            "1.": ("Account Management", "Manage accounts with care."),
+            "2.": ("Access Enforcement", "Enforce access."),
+            "3.": ("Audit Events", "Log events."),
+            "4.": ("Session Control", "End idle sessions."),
+        }
+        # The preface is in no control, so it is reported, and nothing else is.
+        assert [(d["type"], d["cause"]) for d in result["metadata"]["dropped"]] == [("paragraph", "outside_structure")]
+        assert "Preface" not in json.dumps(result)
 
     async def test_prose_fails_with_no_structure_and_no_document_text(self, tmp_path):
         with pytest.raises(NoDocumentStructureError) as excinfo:
@@ -1364,6 +1404,7 @@ class TestDocumentMappingErrorRendering:
         assert type(error) is StructuredSourceError
         assert str(error) == f"Problem in document (mapping example-1.0-pdf): {message} {REMEDY}"
         assert error.details == {
+            "reason": "mapping_no_fit",
             "mapping": "example-1.0-pdf",
             "count": "1",
             "problem.1": f"{message} {REMEDY}",
@@ -1924,8 +1965,10 @@ class TestDocumentWarningCodesMatchTheEmitters:
             *measure_structure(flat)["warnings"],
             *measure_structure(rejoined)["warnings"],
             *metadata["structure"]["warnings"],
+            # Appended by the worker script itself; test_unstructured_handoff runs it.
+            converter.NO_STRUCTURE_FOUND_WARNING,
         }
 
-        assert emitted == {"no_headings", "table_rejoined", "mapping_rows_dropped"}
+        assert emitted == {"no_headings", "table_rejoined", "mapping_rows_dropped", "no_structure_found"}
         assert emitted == DOCUMENT_STRUCTURE_WARNING_CODES
-        assert len(DOCUMENT_STRUCTURE_WARNING_CODES) == 3
+        assert len(DOCUMENT_STRUCTURE_WARNING_CODES) == 4
