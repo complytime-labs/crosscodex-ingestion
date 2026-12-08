@@ -197,7 +197,16 @@ names it.
    three times (page furniture) is skipped.
 2. `table`: one control per table row, the first cell as the ID when it is 1 to 49 bytes.
 3. `pattern`: several numbering patterns are tried in a fixed order, and the first that starts at least three
-   lines wins, one control per matching line.
+   lines wins. A matching line and the lines after it, up to the next matching line, are one control: its ID is
+   the matched prefix (`1.`, `3.1`), its `title` the rest of the matching line and its `text` the lines after it.
+   A control with no lines after it has no `title`, and its `text` is the matching line. Before 1.8 only the
+   matching line was kept, so a numbered title over a body paragraph lost the body.
+
+Text that no control holds is not lost silently. Since 1.8 each layout element left out is listed in
+`metadata.dropped` with the cause `outside_structure`: text before the first heading or the first numbered
+line, a heading that repeats more than three times (page furniture) with the text under it, and, for the
+`table` tier, every paragraph or heading outside a table. A table's header row is read as column labels, not as
+content. Before 1.8 this text vanished without an entry.
 
 A control of 40 words or more with clauses on separate lines, each labelled `(a)`, `1.`, `i.`, `a.` or `A.`, is
 replaced by its clauses, which become controls with IDs `<id>.<label>`. Any lines before the first clause (a
@@ -281,7 +290,7 @@ content silently. Each entry has:
 | `type` | What was dropped: `heading`, `table`, `row`, `furniture`, `paragraph` or `section`. |
 | `page` | 1-based page, or `null` when unknown or the format has no pages. At most 2147483647 (1.7). |
 | `reason` | A sentence for people. It never quotes document text. From 1.7 it is 1 to 256 printable ASCII characters. Do not parse it. |
-| `cause` (1.7) | Why, as one of the values below. Present on every entry from 1.7. This is the field to branch on. |
+| `cause` (1.7) | Why, as one of the values below. Present on every entry from 1.7. This is the field to branch on. A 1.7 output has no `outside_structure`. |
 | `body_row_count` (1.7) | Only on an entry with `type` `table` and `cause` `unreadable`, where it is required: the table's rows after its header rows. It counts rows, not controls. A table that had only header rows gives 0. |
 
 | `cause` | Meaning | Content lost? |
@@ -294,6 +303,7 @@ content silently. Each entry has:
 | `unreadable` | Content a document mapping rule matched but could not read into a node: a row, a line or a whole table. | yes |
 | `export_failed` | A table the converter could not export to Markdown, or that exported no content. | yes |
 | `emptied` | A mapping group that was read but not emitted, because unreadable rows or lines left it, or every group under it, without children. | yes |
+| `outside_structure` (1.8) | A layout element whose text the fallback structurer put in no control: before the first heading or numbered line, under a heading skipped for repeating, or outside the table tier's rows. One entry per element, `type` its own (`heading`, `table`) or `paragraph`. | yes |
 
 **The rule for consumers:** an entry is a loss when its `cause` is not one of the five routine values
 (`rejoin_header`, `page_furniture`, `declared_drop`, `empty`, `too_short`). Write the test that way round, so a
@@ -400,3 +410,4 @@ major (`-v1`).
 | 1.5 | Required `metadata.structure.table_rejoin_count`; `metadata.dropped` types `row`, `furniture` and `paragraph`; warning `table_rejoined`. A PDF's split tables are rejoined and its unlabelled running headers and footers removed. |
 | 1.6 | `metadata.source` of kind `document` (a document read through a document mapping); `metadata.dropped` type `section`; warning `mapping_rows_dropped`. `structure_method` `mapping` now also covers documents. |
 | 1.7 | Required `metadata.dropped[].cause` (eight values, five routine and three loss); `body_row_count` on a table a document mapping dropped whole; `mapping_rows_dropped` also covers that table. Bounds: `reason` 1 to 256 printable ASCII characters, warning codes at most 64 characters and 32 per output, dropped `page` at most 2147483647. |
+| 1.8 | `metadata.dropped[].cause` `outside_structure`: text the fallback structurer held in no control is now listed. The pattern tier keeps the lines after a numbered line as its control's text. |

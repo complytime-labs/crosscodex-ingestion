@@ -197,7 +197,7 @@ def main():
 
     from crosscodex_ingestion.converter import build_document_converter, run_document_mapping
     from crosscodex_ingestion.extractor import extract_elements
-    from crosscodex_ingestion.fallback import NoStructure, structure_layout, to_tree
+    from crosscodex_ingestion.fallback import NoStructure, outside_structure_entries, structure_layout, to_tree
     from crosscodex_ingestion.quality import measure_structure
     from docling.datamodel.base_models import ConversionStatus
     from docling_core.types.doc import DocItemLabel, DoclingDocument
@@ -258,13 +258,18 @@ def main():
             sys.exit(@NO_CONTENT_EXIT_CODE@)
         # A LayoutError (our extractor's bug) is left to crash the worker: the parent reports it as internal.
         try:
-            items, method = structure_layout(extraction_result.elements)
+            items, method, outside = structure_layout(extraction_result.elements)
         except NoStructure:
             sys.exit(@NO_STRUCTURE_EXIT_CODE@)
         if len({item.id for item in items}) != len(items):
             Path(output_path).with_name(ERROR_FILE_NAME).write_text(method)
             sys.exit(@REPEATED_IDS_EXIT_CODE@)
         elements = emit_elements(to_tree(items))
+        # Text no control holds is reported after what the extractor dropped, never silently lost.
+        metadata["dropped"] = [
+            *metadata["dropped"],
+            *outside_structure_entries(extraction_result.elements, outside, method),
+        ]
         metadata["element_count"] = len(elements)
         metadata["structure_method"] = method
         metadata["structure"] = layout_structure

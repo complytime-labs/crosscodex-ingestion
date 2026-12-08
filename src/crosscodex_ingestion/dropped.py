@@ -23,6 +23,7 @@ class Cause(StrEnum):
     UNREADABLE = "unreadable"
     EXPORT_FAILED = "export_failed"
     EMPTIED = "emptied"
+    OUTSIDE_STRUCTURE = "outside_structure"
 
 
 def dropped_entry(

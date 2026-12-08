@@ -1179,6 +1179,30 @@ class TestRealWorkerStructure:
         # Measured on the layout, which has paragraphs only.
         assert (metadata["structure"]["heading_count"], metadata["structure"]["table_count"]) == (0, 0)
 
+    async def test_numbered_titles_over_body_paragraphs_keep_their_bodies(self, tmp_path):
+        text = (
+            "Preface before the first control.\n\n"
+            "1. Account Management\n\nManage accounts with care.\n\n"
+            "2. Access Enforcement\n\nEnforce access.\n\n"
+            "3. Audit Events\n\nLog events.\n\n"
+            "4. Session Control\n\nEnd idle sessions."
+        )
+
+        result = await self._convert_text(tmp_path, text)
+
+        validate_output(result)
+        assert result["metadata"]["structure_method"] == "pattern"
+        controls = {e["id"]: (e["title"], e["text"]) for e in result["elements"]}
+        assert controls == {
+            "1.": ("Account Management", "Manage accounts with care."),
+            "2.": ("Access Enforcement", "Enforce access."),
+            "3.": ("Audit Events", "Log events."),
+            "4.": ("Session Control", "End idle sessions."),
+        }
+        # The preface is in no control, so it is reported, and nothing else is.
+        assert [(d["type"], d["cause"]) for d in result["metadata"]["dropped"]] == [("paragraph", "outside_structure")]
+        assert "Preface" not in json.dumps(result)
+
     async def test_prose_fails_with_no_structure_and_no_document_text(self, tmp_path):
         with pytest.raises(NoDocumentStructureError) as excinfo:
             await self._convert_text(tmp_path, f"Just prose about {CANARY}.\n\nMore prose.\n")

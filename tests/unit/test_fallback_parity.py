@@ -7,7 +7,7 @@ import pytest
 from crosscodex_ingestion.fallback import Item, NoStructure, structure_layout, to_tree
 from crosscodex_ingestion.output_schema import validate_output
 from crosscodex_ingestion.structured import emit_elements
-from tests.unit.fallback_golden import FIXTURES, expected_nodes, load_case
+from tests.unit.fallback_golden import FIXTURES, departed, expected_nodes, load_case
 from tests.unit.output_samples import conforming_output
 
 
@@ -47,15 +47,17 @@ def _diff(got: list[dict[str, Any]], want: list[dict[str, Any]]) -> str:
 @pytest.mark.parametrize("case", _cases(structured=True))
 def test_structure_layout_matches_the_go_golden(case: str) -> None:
     elements, golden = load_case(case)
-    items, method = structure_layout(elements)
+    items, method, _ = structure_layout(elements)
     got, want = _as_nodes(items), expected_nodes(golden)
+    for node in want:
+        node["title"], node["text"] = departed(case, node["id"], node["title"], node["text"])
     assert got == want, _diff(got, want)
     assert method == golden["tier"]
 
 
 @pytest.mark.parametrize(("case", "count"), [("nist-sp800-171r3-excerpt", 13), ("eurlex-nis2-32022L2555", 36)])
 def test_real_documents_give_the_frozen_crosscodex_counts(case: str, count: int) -> None:
-    items, method = structure_layout(load_case(case)[0])
+    items, method, _ = structure_layout(load_case(case)[0])
     assert (len(items), method) == (count, "heading")
 
 
@@ -69,7 +71,7 @@ def test_decomposed_items_take_the_page_of_their_tier_item() -> None:
     elements, _ = load_case("decompose-nested")
     for e in elements:
         e["page"] = 7
-    items, _ = structure_layout(elements)
+    items, _, _ = structure_layout(elements)
     assert len(items) > 1
     assert {item.page for item in items} == {7}
 
@@ -82,7 +84,7 @@ def test_a_three_level_clause_tree_nests_each_clause_under_its_nearest_section_a
         {"element_id": "h", "type": "heading", "content": "Scope", "page": 1, "level": 1, "parent_id": None},
         {"element_id": "p", "type": "paragraph", "content": text, "page": 1, "level": None, "parent_id": "h"},
     ]
-    items, method = structure_layout(elements)
+    items, method, _ = structure_layout(elements)
     roots = to_tree(items)
     output = conforming_output()
     output["elements"] = emit_elements(roots)

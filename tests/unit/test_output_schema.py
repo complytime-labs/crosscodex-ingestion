@@ -24,13 +24,13 @@ def _at_version(output: dict, version: str) -> dict:
     """*output* declared as *version*, without the fields added after it: structure_method (1.4),
     structure.table_rejoin_count (1.5), and the cause and body_row_count of dropped entries (1.7)."""
     output["schema_version"] = version
-    if version != "1.7":
+    if version not in ("1.7", "1.8"):
         for entry in output["metadata"]["dropped"]:
             entry.pop("cause", None)
             entry.pop("body_row_count", None)
-    if version not in ("1.5", "1.6", "1.7"):
+    if version not in ("1.5", "1.6", "1.7", "1.8"):
         output["metadata"].get("structure", {}).pop("table_rejoin_count", None)
-    if version not in ("1.4", "1.5", "1.6", "1.7"):
+    if version not in ("1.4", "1.5", "1.6", "1.7", "1.8"):
         output["metadata"].pop("structure_method")
     return output
 
@@ -271,8 +271,8 @@ class TestReferenceViolations:
 class TestStructuredSourceFields:
     """Schema 1.1 adds source ids, titles, properties and metadata.source, all optional."""
 
-    def test_this_service_emits_1_7(self):
-        assert SCHEMA_VERSION == "1.7"
+    def test_this_service_emits_1_8(self):
+        assert SCHEMA_VERSION == "1.8"
 
     def test_structured_output_passes(self):
         validate_output(structured_output())
@@ -570,7 +570,7 @@ class TestSchema16:
         validate_output(output)
 
     def test_document_output_is_at_the_current_version(self):
-        assert document_output()["schema_version"] == SCHEMA_VERSION == "1.7"
+        assert document_output()["schema_version"] == SCHEMA_VERSION == "1.8"
 
     def test_v15_rejects_a_document_source(self):
         output = document_output()
@@ -662,6 +662,7 @@ CAUSES = (
     "unreadable",
     "export_failed",
     "emptied",
+    "outside_structure",
 )
 INT32_MAX = 2147483647
 
@@ -895,3 +896,41 @@ class TestSectionRole:
         ]
         assert "under a control" in error.violations[0].reason
         assert "Title" not in str(error)
+
+
+class TestSchema18:
+    """Schema 1.8 adds the dropped cause outside_structure."""
+
+    @pytest.mark.parametrize("type_", ["heading", "table", "paragraph"])
+    def test_outside_structure_is_accepted_for_the_types_it_is_reported_for(self, type_):
+        validate_output(_with_dropped(_entry(type_, "outside_structure")))
+
+    def test_v17_rejects_outside_structure(self):
+        output = _at_version(_with_dropped(_entry("paragraph", "outside_structure")), "1.7")
+
+        assert _violation(output).violations[0].location == "metadata.dropped[0].cause"
+
+    def test_v17_still_accepts_its_own_causes(self):
+        output = _at_version(_with_dropped(_entry("paragraph", "too_short")), "1.7")
+
+        validate_output(output)
+
+    def test_v18_still_requires_the_fields_earlier_minors_made_required(self):
+        output = conforming_output()
+        del output["metadata"]["structure_method"]
+        del output["metadata"]["structure"]["table_rejoin_count"]
+        output["metadata"]["dropped"] = [{"type": "heading", "page": 1, "reason": "removed"}]
+
+        assert {v.location for v in _violation(output).violations} == {
+            "metadata",
+            "metadata.structure",
+            "metadata.dropped[0]",
+        }
+
+    def test_the_1_8_gate_states_its_rule(self):
+        schema = json.loads(files("crosscodex_ingestion").joinpath("schemas/structured-output-v1.json").read_text())
+        gate = next(item for item in schema["allOf"] if "Since 1.8" in item.get("description", ""))
+        cause = gate["then"]["properties"]["metadata"]["properties"]["dropped"]["items"]["properties"]["cause"]
+
+        assert gate["description"]
+        assert cause["description"]

@@ -91,9 +91,14 @@ Its result goes through the same `emit_elements` as structured sources, so one o
   rlimit-sandboxed subprocess a runaway regex meets the CPU and wall-clock kill instead of stalling the
   service. Every regex is ASCII-only and listed in `fallback.REGEXES`; `test_fallback_adapter.py` checks the
   flags and `test_fallback_redos.py` checks that match time stays linear.
-- **No outcome leaves the sandbox as text.** The worker signals "no structure" and "repeated IDs" by exit
+- **No outcome leaves the sandbox as text.** The worker signals "no content", "no structure" and "repeated IDs" by exit
   code (the parent reads the winning tier's name from a file and accepts only the three known names), and the parent builds the
   client message from the format and registry mapping IDs, never from the document.
+- **Nothing is dropped silently, and it departs from Go in two places.** The pattern tier keeps the lines after
+  a numbered line as that control's text, and `structure_layout` returns the layout elements no control holds, which
+  the worker records as `outside_structure` dropped entries. Both are pinned by tests
+  (`tests/unit/fallback_golden.py`, `test_fallback_outside.py`); the design is in
+  [docs/output-schema.md](../output-schema.md#18-text-the-structurer-left-out-and-documents-handed-back-unstructured).
 - **It has no tuning.** The cascade is frozen at crosscodex's default structuring settings (heading repeats
   over 3 dropped, decomposition at 40 words, no keyword filter or print-artefact patterns). The service
   version plus `structure_method` reproduces a result, which an environment variable would break because

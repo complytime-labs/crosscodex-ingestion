@@ -357,3 +357,29 @@ least as new as the output.
   childless group. In mapping output the warning is present if and only if some entry has the cause `unreadable`
   or `emptied`. The producer's specs hold this; the parent does not re-check it.
 - The log line the worker writes for each dropped entry includes `cause`.
+
+## 1.8: text the structurer left out, and documents handed back unstructured
+
+1.8 adds the dropped `cause` `outside_structure`. 1.0 to 1.7 outputs still validate: the rule that forbids the
+new value below 1.8 is a top-level `allOf` item that lists the versions **before** it, so a later minor needs no
+edit. The two gates that list the versions that **have** a rule (`structure_method` and `table_rejoin_count`
+required) gained `1.8` by hand, as the procedure above says.
+
+- **Why the producer, not the schema, finds it.** `fallback.structure_layout` returns, beside the items, the
+  indexes of the layout elements no item holds. Each `Item` carries `sources`, the layout indexes of the elements
+  whose text it holds (excluded from equality, so the Go goldens are unaffected). `adapt_layout` records which
+  elements make up each section, which element each table and each `raw_text` line came from. The Docling worker
+  turns the leftover indexes into `outside_structure` entries with `fallback.outside_structure_entries`, after the
+  extractor's own entries. One entry per element: a heading and a table keep their `type`, anything else is
+  `paragraph`. The `reason` is one fixed sentence per tier (`_OUTSIDE_REASONS`), so it never quotes the document.
+- **`outside_structure` is a loss.** It is not one of the five routine causes, so consumers that follow the rule in
+  "What was dropped" already treat it as one.
+- **What counts as held.** The heading tier holds each kept heading and every element under it. The table tier holds a
+  table element with at least one body row; its header row is column labels and is not reported. The pattern tier
+  holds the elements of every line from the first match on, except an element that also has a line before the first
+  match (it is only partly kept, so it is reported). Clause decomposition is a separate, pre-existing loss that is
+  not reported here: a lead-in before the first clause, and a clause too short to keep, are not in any control and
+  have no entry.
+- **Pattern controls keep their body.** The tier's departure from Go is pinned in
+  `tests/unit/fallback_golden.py` (`PATTERN_BODY_DEPARTURES`): three golden cases change, and every other field of
+  them still equals Go's.

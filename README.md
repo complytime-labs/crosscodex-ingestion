@@ -207,6 +207,26 @@ Errors from a mapping never quote document text: they give mapping paths and num
 
 ## Upgrading
 
+### Schema 1.8: text the structurer left out is reported
+
+- **Strict validators need the 1.8 schema copy.** `metadata.dropped[].cause` gains `outside_structure`. Older
+  schema copies reject a 1.8 output that has it. 1.0 to 1.7 outputs still validate against the 1.8 copy.
+- **Pattern-guessed documents now carry body text.** A document whose controls are numbered lines
+  (`1. Account Management`) used to keep only the numbered line, so the paragraphs under it vanished and
+  `metadata.dropped` was empty. A numbered line and the lines after it, up to the next numbered line, are now one
+  control: `id` the number, `title` the rest of the line, `text` the body. A control with no body keeps the line as
+  its `text` and has no `title`, as before.
+- **Text no control holds is now listed.** Text before the first numbered line, before the first heading, under a
+  heading skipped for repeating, or outside the table tier's rows has one `metadata.dropped` entry per element,
+  with the cause `outside_structure`. It is a loss, not a routine drop: treat any cause that is not one of the five
+  routine values as one, as for 1.7.
+- **Content hashes change.** Every guessed document's output differs from 1.7's in `schema_version` at least. A
+  pattern-guessed one also differs in `title` and `text`, and a pattern-, heading- or table-guessed one gains
+  `dropped` entries when text lay outside its controls, so consumers that key on a hash of the output must expect
+  new values. The `elements` of a heading- or table-guessed document are unchanged.
+
+See [Output format](docs/usage/output-format.md#document-structure).
+
 ### Failures say why: `error.details["reason"]` (no schema change)
 
 - **What changed.** Every conversion that fails with `ERROR_CODE_INVALID_ARGUMENT` for a cause the caller can

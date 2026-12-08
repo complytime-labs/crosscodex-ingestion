@@ -60,7 +60,10 @@ async def test_excerpt_converts_to_the_pinned_layout_repair_results(grpc_server_
     output = await _convert(channel, case)
 
     assert output["schema_version"] == SCHEMA_VERSION
-    assert output["metadata"]["dropped"] == DROPPED[case], DRIFT
+    # The fallback structurer's own entries (text no control holds) follow the layout repair's, and are not pinned.
+    dropped = output["metadata"]["dropped"]
+    outside = [entry for entry in dropped if entry["cause"] == "outside_structure"]
+    assert dropped == [*DROPPED[case], *outside], DRIFT
     structure = output["metadata"]["structure"]
     if case in TABLE_COUNT:  # pinned for the cases whose table count the fixtures record
         assert structure["table_count"] == TABLE_COUNT[case], DRIFT
