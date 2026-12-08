@@ -1,0 +1,50 @@
+tests/unit/test_unstructured_handoff.py
+  s_f81416f9e7e4f6::t_a77cf638977104 1-122
+  s_f81416f9e7e4f6::t_f05ce60c91e18a 123-138
+README.md
+  s_f81416f9e7e4f6::t_ad4a050db46fe3 89-91,212-225
+docs/dev/architecture.md
+  s_f81416f9e7e4f6::t_13f0d0986828c2 102-106
+docs/output-schema.md
+  s_f81416f9e7e4f6::t_f062c6db1b07f7 383-398
+docs/usage/output-format.md
+  s_f81416f9e7e4f6::t_87812d61f3b28d 62,228-255,377,438
+proto/crosscodex/v1/ingestion.proto
+  s_f81416f9e7e4f6::t_79e3cb4b6cc8e3 38-53
+src/crosscodex_ingestion/converter.py
+  s_f81416f9e7e4f6::t_e06da01ef1ddfb 55-60,269-290,309-310,622,632-633,654-657,701-702
+src/crosscodex_ingestion/schemas/structured-output-v1.json
+  s_f81416f9e7e4f6::t_df73d8c9fd0514 74-88,103-106,330-331
+src/crosscodex_ingestion/service.py
+  s_f81416f9e7e4f6::t_39e5c1ed68c3e3 125-126
+src/crosscodex_ingestion/worker.py
+  s_f81416f9e7e4f6::t_7e65ee7fe4c846 30,101,464-470
+tests/integration/test_reproducibility_e2e.py
+  s_f81416f9e7e4f6::t_8734aaa05aa574 3,19-20,40-53
+tests/unit/output_samples.py
+  s_f81416f9e7e4f6::t_be044ead3ca049 66-110
+tests/unit/test_converter.py
+  s_f81416f9e7e4f6::t_113fb3c8b417d4 1968-1969,1972,1974
+tests/unit/test_output_schema.py
+  s_f81416f9e7e4f6::t_6d7d648b88d568 13,932-935,937-986
+tests/unit/test_service.py
+  s_f81416f9e7e4f6::t_0fda218f311d2b 273-296
+tests/unit/test_worker.py
+  s_f81416f9e7e4f6::t_0251ccebf8a459 41,1367,1946-1979
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4943759ca6e2be0548e6996be310d8df3e8d4e59",
+  "prompts": {},
+  "sessions": {
+    "s_f81416f9e7e4f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "586f7104-d70d-4a4e-b0e0-4b9f2fa05a69",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}

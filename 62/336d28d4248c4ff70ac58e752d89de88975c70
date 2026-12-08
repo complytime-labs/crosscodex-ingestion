@@ -1,0 +1,78 @@
+src/crosscodex_ingestion/error_reason.py
+  s_f81416f9e7e4f6::t_884854862188da 1-50
+tests/unit/test_error_reason.py
+  s_f81416f9e7e4f6::t_537332c9a1c72a 1-331
+README.md
+  s_f81416f9e7e4f6::t_44cd5c7311cf41 230-247
+  s_f81416f9e7e4f6::t_8096983816e658 210-229
+docs/dev/architecture.md
+  s_f81416f9e7e4f6::t_b580e79a831769 170-183
+  s_f81416f9e7e4f6::t_1b6cc41cde2fa0 94,97-101
+docs/usage/output-format.md
+  s_f81416f9e7e4f6::t_6e8b1cde63cb33 332-364
+  s_f81416f9e7e4f6::t_27cf0652438ee0 200-209,293,306,413
+src/crosscodex_ingestion/converter.py
+  s_f81416f9e7e4f6::t_6dd19d03f56333 35,80-83,118,126,128,132-146,154,156,257-258,293,654-655,694-695,728,743-745
+  s_f81416f9e7e4f6::t_e0e62b2324ad44 200,261,268-272
+src/crosscodex_ingestion/security.py
+  s_f81416f9e7e4f6::t_cb49ab96a97979 41,123,126-128,132,136,144,163,167,177,186,346-347,352,397-400,419-422,425-428,443-445,499-501,504-507,519,526-527,529,543,562-564
+src/crosscodex_ingestion/service.py
+  s_f81416f9e7e4f6::t_b5e4e9e4845c6f 11,92-97,135-137
+src/crosscodex_ingestion/structured.py
+  s_f81416f9e7e4f6::t_a9bebe5f938fa1 43,76,81-82,109-110,114-115,140
+src/crosscodex_ingestion/worker.py
+  s_f81416f9e7e4f6::t_54f8c12375f55f 36,191-194,222,230-233,236,243-244,246,672-674
+tests/unit/test_converter.py
+  s_f81416f9e7e4f6::t_042d033e752673 27,676,916-917,1056-1069,1407
+  s_f81416f9e7e4f6::t_44009408d22ab8 1182-1205
+tests/unit/test_service.py
+  s_f81416f9e7e4f6::t_5abfa74dd99cfc 11,34,41,46,302,729
+tests/unit/test_structured.py
+  s_f81416f9e7e4f6::t_201123164079e6 361,385-390
+tests/unit/test_worker.py
+  s_f81416f9e7e4f6::t_a505f851711462 1595-1599,1619,1795,1823
+src/crosscodex_ingestion/output_schema.py
+  s_f81416f9e7e4f6::t_f1d3b79179bfba 26
+tests/unit/test_output_schema.py
+  s_f81416f9e7e4f6::t_fea0e225eff398 27,31,33,274-275,573,665,899-936
+src/crosscodex_ingestion/schemas/structured-output-v1.json
+  s_f81416f9e7e4f6::t_4123e2b4c19f8a 12,23,54,73-94,260-261
+tests/unit/test_fallback_parity.py
+  s_f81416f9e7e4f6::t_a4e97f03d4e9a8 10,50,52-53,60,74,87
+src/crosscodex_ingestion/fallback.py
+  s_f81416f9e7e4f6::t_14b71da0ab2390 19-27,32,35,150-154,161-163,179-181,201,204,210,214,217,223-231,306-308,318,338,352,364-366,373-379,381-384,386-399,493,496-499,510-512,528,533-559
+docs/output-schema.md
+  s_f81416f9e7e4f6::t_b47a50a1f9c5d8 360-385
+tests/unit/fallback_golden.py
+  s_f81416f9e7e4f6::t_9545777fa4398e 11-41
+tests/unit/test_fallback_outside.py
+  s_f81416f9e7e4f6::t_93554d7bf797a6 1-290
+tests/integration/test_layout_repair_e2e.py
+  s_f81416f9e7e4f6::t_ae64278e266675 63-66
+src/crosscodex_ingestion/dropped.py
+  s_f81416f9e7e4f6::t_ae2f5c69298fd7 26
+tests/unit/test_layout_fixtures.py
+  s_f81416f9e7e4f6::t_e7b3cc44b20c0f 194
+tests/unit/test_fallback_tiers.py
+  s_f81416f9e7e4f6::t_a8569a0e016498 12,67-69
+tests/unit/test_dropped.py
+  s_f81416f9e7e4f6::t_a226d19f0fcbce 13,16,100-108,119,202-212
+tests/integration/test_document_mapping_e2e.py
+  s_f81416f9e7e4f6::t_f45503ab4638ae 207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "62336d28d4248c4ff70ac58e752d89de88975c70",
+  "prompts": {},
+  "sessions": {
+    "s_f81416f9e7e4f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "586f7104-d70d-4a4e-b0e0-4b9f2fa05a69",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
