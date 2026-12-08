@@ -32,6 +32,7 @@ from typing import Any, cast
 from crosscodex_ingestion.config import IngestionSettings
 from crosscodex_ingestion.document_mapping import DocumentLimitError as MappingLimitError
 from crosscodex_ingestion.document_mapping import DocumentMappingError, Location, Problem, apply_mapping
+from crosscodex_ingestion.error_reason import ErrorReason, ReasonedValueError
 from crosscodex_ingestion.html_profile import HtmlProfileRegistry
 from crosscodex_ingestion.mapping import Mapping, MappingRegistry, compile_patterns
 from crosscodex_ingestion.output_schema import SCHEMA_VERSION, OutputSchemaError, Violation
@@ -76,6 +77,10 @@ NO_STRUCTURE_EXIT_CODE = 5
 # winning tier's name, which the parent accepts only if it is one of _GUESSED_METHODS.
 REPEATED_IDS_EXIT_CODE = 6
 
+# Worker exit code meaning "the document converted to no elements"; like NO_STRUCTURE_EXIT_CODE it comes with no
+# error file.
+NO_CONTENT_EXIT_CODE = 8
+
 # Worker exit code meaning "the document does not fit its document mapping, or exceeds a structured limit
 # under it"; the error file holds only codes, mapping selectors and integers (spec R6), which
 # _document_mapping_error validates and renders.
@@ -110,7 +115,7 @@ def _mapping_remedy(detected_format: str, mapping_ids: Sequence[str]) -> str:
     return f"Convert it with a document mapping for {detected_format}; registered: {registered}."
 
 
-class NoDocumentStructureError(ValueError):
+class NoDocumentStructureError(ReasonedValueError):
     """Raised when the fallback structurer finds no controls in a document (the caller's to fix).
 
     The message is built from the validated format and registry mapping IDs only, never from document text.
@@ -118,12 +123,27 @@ class NoDocumentStructureError(ValueError):
 
     def __init__(self, detected_format: str, mapping_ids: Sequence[str]) -> None:
         super().__init__(
+            ErrorReason.NO_STRUCTURE,
             f"No controls found in this {detected_format} document: it has no headings, tables or numbered lines "
-            f"the fallback structurer recognises. {_mapping_remedy(detected_format, mapping_ids)}"
+            f"the fallback structurer recognises. {_mapping_remedy(detected_format, mapping_ids)}",
         )
 
 
-class RepeatedControlIdsError(ValueError):
+class NoDocumentContentError(ReasonedValueError):
+    """Raised when a document converts to no text or elements at all (the caller's to fix).
+
+    The message is built from the validated format only, never from document text.
+    """
+
+    def __init__(self, detected_format: str) -> None:
+        super().__init__(
+            ErrorReason.NO_CONTENT,
+            f"This {detected_format} document converted to no text, so there is nothing to structure. Check that "
+            "it is not empty or made only of images the converter could not read.",
+        )
+
+
+class RepeatedControlIdsError(ReasonedValueError):
     """Raised when the controls the fallback structurer found repeat an ID, so they are no catalog.
 
     The message is built from the validated format, the validated tier name and registry mapping IDs only.
@@ -131,8 +151,9 @@ class RepeatedControlIdsError(ValueError):
 
     def __init__(self, detected_format: str, method: str, mapping_ids: Sequence[str]) -> None:
         super().__init__(
+            ErrorReason.REPEATED_IDS,
             f"The fallback structurer found controls in this {detected_format} document (method {method}), but "
-            f"their identifiers repeat, so they do not form a catalog. {_mapping_remedy(detected_format, mapping_ids)}"
+            f"their identifiers repeat, so they do not form a catalog. {_mapping_remedy(detected_format, mapping_ids)}",
         )
 
 
@@ -233,6 +254,8 @@ def main():
             extraction_result.elements, metadata, layout_structure, job, Path(output_path).with_name(ERROR_FILE_NAME)
         )
     else:
+        if not extraction_result.elements:
+            sys.exit(@NO_CONTENT_EXIT_CODE@)
         # A LayoutError (our extractor's bug) is left to crash the worker: the parent reports it as internal.
         try:
             items, method = structure_layout(extraction_result.elements)
@@ -262,6 +285,7 @@ if __name__ == "__main__":
 """.replace("@PAGE_LIMIT_EXIT_CODE@", str(PAGE_LIMIT_EXIT_CODE))
     .replace("@INPUT_PARSE_EXIT_CODE@", str(INPUT_PARSE_EXIT_CODE))
     .replace("@NO_STRUCTURE_EXIT_CODE@", str(NO_STRUCTURE_EXIT_CODE))
+    .replace("@NO_CONTENT_EXIT_CODE@", str(NO_CONTENT_EXIT_CODE))
     .replace("@REPEATED_IDS_EXIT_CODE@", str(REPEATED_IDS_EXIT_CODE))
     .replace("@CPU_KILL_GRACE_SECONDS@", str(CPU_KILL_GRACE_SECONDS))
 )
@@ -622,6 +646,8 @@ async def convert_document(
         When the document does not fit *mapping* (the message is rendered here, from codes).
     DocumentLimitError
         Also when the document exceeds a structured limit under *mapping*.
+    NoDocumentContentError
+        When the document converts to no elements and no mapping was given.
     NoDocumentStructureError
         When the fallback structurer finds no controls in the document.
     RepeatedControlIdsError
@@ -660,6 +686,8 @@ async def convert_document(
             others = [mapping_id for mapping_id in mappings.ids(mapping.format) if mapping_id != mapping.id]
             raise _document_mapping_error(result.error_file, mapping, others, structured_limits)
     # The format is the one this service validated, never anything the worker wrote.
+    elif result.returncode == NO_CONTENT_EXIT_CODE:
+        raise NoDocumentContentError(format_hint)
     elif result.returncode == NO_STRUCTURE_EXIT_CODE:
         raise NoDocumentStructureError(format_hint, mappings.ids(format_hint))
     elif result.returncode == REPEATED_IDS_EXIT_CODE:
@@ -692,7 +720,7 @@ def _guessed_method(error_file: bytes | None) -> str:
     raise ConversionError("The Docling worker reported repeated control IDs without naming a fallback tier")
 
 
-def _parse_error(error_file: bytes | None, format_hint: str) -> ValueError:
+def _parse_error(error_file: bytes | None, format_hint: str) -> ReasonedValueError:
     """The client-facing error for a Docling parse failure; ConversionError if the worker's reason is unusable.
 
     The reason file is the worker's output on untrusted input, so it is size-checked and truncated here.
@@ -707,7 +735,9 @@ def _parse_error(error_file: bytes | None, format_hint: str) -> ValueError:
             raise TypeError("reason is not a non-empty string")
     except (ValueError, KeyError, TypeError) as exc:
         raise ConversionError(f"The Docling worker reported a parse failure with no reason ({exc})") from exc
-    return ValueError(f"The input could not be parsed as {format_hint}: {reason[:_MAX_PARSE_REASON]}")
+    return ReasonedValueError(
+        ErrorReason.UNREADABLE_DOCUMENT, f"The input could not be parsed as {format_hint}: {reason[:_MAX_PARSE_REASON]}"
+    )
 
 
 def _input_error(error_file: bytes, mapping: Mapping) -> ValueError:

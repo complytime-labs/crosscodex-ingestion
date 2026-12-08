@@ -99,6 +99,7 @@ async def test_source_problems_reach_the_client(grpc_server_and_channel):
     problem = "Node at Requirements[0].Items[1] has no ID: field 'Shortcode' is missing or blank."
     assert document.error.message == f"Problem in source (mapping owasp-asvs-5.0.0-json): {problem}"
     assert dict(document.error.details) == {
+        "reason": "structured_source_invalid",
         "mapping": "owasp-asvs-5.0.0-json",
         "count": "1",
         "problem.1": problem,
@@ -114,6 +115,7 @@ async def test_unknown_mapping_is_rejected_at_submission(grpc_server_and_channel
 
     assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
     assert "Registered mappings: " in exc_info.value.details()
+    assert exc_info.value.trailing_metadata()["x-error-reason"] == "mapping_unknown"
 
 
 async def test_json_without_a_mapping_is_refused_with_the_registered_ids(grpc_server_and_channel):

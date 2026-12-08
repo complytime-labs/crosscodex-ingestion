@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from crosscodex_ingestion.config import IngestionSettings
+from crosscodex_ingestion.error_reason import ErrorReason, ReasonedValueError
 from crosscodex_ingestion.mapping import Mapping, MappingError, load_mapping_file
 from crosscodex_ingestion.zipdir import ZipDirectoryError, ZipDirectoryTooLarge, read_zip_directory
 
@@ -72,12 +73,13 @@ class StructuredLimits:
         return cls(**{name: getattr(settings, name) for name in cls.__dataclass_fields__})
 
 
-class StructuredSourceError(ValueError):
+class StructuredSourceError(ReasonedValueError):
     """The source does not fit its mapping. A ValueError: the message is safe and actionable for the client.
 
     *subject* names the input in the messages: "source" for a structured source, "document" for a document
     read through a document mapping, whose problems quote no document text. *remedy*, if given, ends the
-    message once and each problem in `details`.
+    message once and each problem in `details`. Its reason is structured_source_invalid for a structured source and
+    mapping_no_fit for a document.
     """
 
     def __init__(
@@ -104,12 +106,13 @@ class StructuredSourceError(ValueError):
             shown = f"; the first {len(problems)}:" if count > len(problems) else ":"
             listed = " ".join(f"{n}) {p}" for n, p in enumerate(problems, start=1))
             message = f"{count} problems in {subject} (mapping {mapping_id}){shown} {listed}"
-        super().__init__(message if remedy is None else f"{message} {remedy}")
+        reason = ErrorReason.MAPPING_NO_FIT if subject == "document" else ErrorReason.STRUCTURED_SOURCE_INVALID
+        super().__init__(reason, message if remedy is None else f"{message} {remedy}")
 
     @property
     def details(self) -> dict[str, str]:
-        """Error.details for the client: mapping, count, problem.1 .. problem.N and location.1 .. location.N."""
-        details = {"mapping": self.mapping_id, "count": str(self.count)}
+        """Error.details for the client: reason, mapping, count, problem.1 .. problem.N and location.1 .. location.N."""
+        details = {"reason": self.reason.value, "mapping": self.mapping_id, "count": str(self.count)}
         suffix = "" if self.remedy is None else f" {self.remedy}"
         details.update({f"problem.{n}": p + suffix for n, p in enumerate(self.problems, start=1)})
         details.update({f"location.{n}": loc for n, loc in enumerate(self.locations, start=1)})
@@ -134,7 +137,7 @@ class StructuredSourceError(ValueError):
                 f"{what} in source (mapping {self.mapping_id}) at {', '.join(self.locations)}; source values are "
                 "withheld here, the document's error has the full message."
             )
-        details = {"mapping": self.mapping_id, "count": str(self.count)}
+        details = {"reason": self.reason.value, "mapping": self.mapping_id, "count": str(self.count)}
         details.update({f"location.{n}": loc for n, loc in enumerate(self.locations, start=1)})
         return message, details
 

@@ -319,6 +319,39 @@ A `reason` for a table that could not be exported ends in the exception class na
 `table could not be exported to Markdown (ValueError)`. The name is left out when it is not a plain identifier
 of at most 64 characters, so `cause` is the field to rely on.
 
+## Error reasons
+
+A conversion that fails with `ERROR_CODE_INVALID_ARGUMENT` because of the request or the document carries a
+machine-readable `reason` in `Error.details["reason"]` (`GetDocument`, and the audit event). Branch on it; the
+`message` is for people and may change. The set is closed and stable: a reason is never renamed or reused, and a
+new one is added only with a note in the README's "Upgrading". Treat a reason you do not know as "invalid
+request, cause unknown", so a later one is handled safely.
+
+| `reason` | Meaning | What to change |
+|---|---|---|
+| `unsupported_format` | The input's type could not be determined, is not one the operator allows, or disagrees with the declared one. | Send PDF, DOCX, HTML or plain text, or ask the operator to allow the format. |
+| `unreadable_document` | The file is damaged or could not be parsed as the type it was recognised as. | Send an intact file. |
+| `source_url_refused` | The `source_uri` was refused by the fetch policy: a scheme or host that is not public, too many redirects, an HTTP error, an empty body, or a download over the limit. | Send a reachable public `https` URL, or upload the bytes. |
+| `hash_mismatch` | The content does not match the declared `sha256`. | Declare the right digest, or resend the document. |
+| `mapping_unknown` | The requested mapping ID is not registered. | Name a registered mapping. |
+| `mapping_format_mismatch` | The mapping reads another file type than this input. | Name a mapping for the input's type, or convert without one. |
+| `mapping_no_fit` | The document does not fit the document mapping: a selector matched nothing, or IDs repeat. | Check the document against the mapping's release, or use another mapping. |
+| `structured_source_invalid` | The JSON, CSV or XLSX source is malformed for its mapping. | Fix the source; `details` names each problem. |
+| `structured_needs_mapping` | JSON, CSV or XLSX was sent without a mapping. | Set `mapping`. |
+| `repeated_ids` | The controls the fallback structurer found repeat an ID, so they are no catalog. | Name a document mapping for the publisher. |
+| `no_structure` | The fallback structurer found no controls in the document. | Name a document mapping for the publisher. |
+| `no_content` | The document converted to no text at all. | Send a document with text. |
+
+`mapping_unknown` and a `source_url_refused` that a URL's scheme or literal address already shows are refused by
+`ConvertDocument` itself, before a job exists. There is no `Error` message then, so the reason is the gRPC
+trailing-metadata entry `x-error-reason` of the `INVALID_ARGUMENT` status. Every other reason is in
+`Error.details`. A `StructuredSourceError`'s `details` also carry `mapping`, `count`, `problem.<n>` and
+`location.<n>` as before.
+
+Failures that are not the caller's to fix (`ERROR_CODE_INTERNAL`, `ERROR_CODE_UNAVAILABLE`,
+`ERROR_CODE_RESOURCE_EXHAUSTED`) have no reason. A few `INVALID_ARGUMENT` failures that no reason describes also have
+none: a missing `tenant_id`, `document_id` or list option, and a request with neither `content` nor `source_uri`.
+
 ## What version 1.0 guarantees
 
 These hold for every 1.x output, and version 1.1 adds the guarantees in [Structured sources](structured-sources.md).

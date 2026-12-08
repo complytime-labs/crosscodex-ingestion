@@ -24,6 +24,7 @@ from crosscodex_ingestion.converter import (
     ConversionError,
     ConversionTimeout,
     DocumentLimitError,
+    NoDocumentContentError,
     NoDocumentStructureError,
     RepeatedControlIdsError,
     _document_mapping_error,
@@ -672,6 +673,7 @@ class TestConvertStructured:
             "missing or blank."
         )
         assert exc_info.value.details == {
+            "reason": "structured_source_invalid",
             "mapping": ASVS.id,
             "count": "1",
             "problem.1": "Node at Requirements[0] has no ID: field 'Shortcode' is missing or blank.",
@@ -911,8 +913,8 @@ class TestPlainText:
         with pytest.raises(NoDocumentStructureError):
             await self._convert_text(tmp_path, "data.txt", body)
 
-    async def test_empty_text_has_no_structure(self, tmp_path):
-        with pytest.raises(NoDocumentStructureError):
+    async def test_empty_text_has_no_content(self, tmp_path):
+        with pytest.raises(NoDocumentContentError):
             await self._convert_text(tmp_path, "empty.txt", "\n\n")
 
 
@@ -1049,6 +1051,20 @@ class TestNoStructure:
             await convert_document(f"/tmp/{CANARY}.json", "json", IngestionSettings(), PROFILES, registry)
 
         assert str(excinfo.value) == str(NoDocumentStructureError("json", ["a-json", "b-json"]))
+        assert CANARY not in str(excinfo.value)
+
+    @patch("crosscodex_ingestion.converter.shutil.copy2")
+    async def test_no_content_exit_names_the_validated_format_and_ignores_an_error_file(self, mock_copy2):
+        worker = _document_worker(converter.NO_CONTENT_EXIT_CODE, f'{{"reason": "{CANARY}"}}'.encode())
+
+        with (
+            patch("crosscodex_ingestion.converter.asyncio.create_subprocess_exec", worker),
+            pytest.raises(NoDocumentContentError) as excinfo,
+        ):
+            await convert_document(f"/tmp/{CANARY}.pdf", "pdf", IngestionSettings(), PROFILES, MAPPINGS)
+
+        assert str(excinfo.value) == str(NoDocumentContentError("pdf"))
+        assert "pdf" in str(excinfo.value)
         assert CANARY not in str(excinfo.value)
 
     @patch("crosscodex_ingestion.converter.shutil.copy2")
@@ -1364,6 +1380,7 @@ class TestDocumentMappingErrorRendering:
         assert type(error) is StructuredSourceError
         assert str(error) == f"Problem in document (mapping example-1.0-pdf): {message} {REMEDY}"
         assert error.details == {
+            "reason": "mapping_no_fit",
             "mapping": "example-1.0-pdf",
             "count": "1",
             "problem.1": f"{message} {REMEDY}",

@@ -1592,7 +1592,11 @@ class TestStructuredConversion:
 
         record = await _run_structured(state_backend, storage_backend, audit_publisher, metadata=metadata)
 
-        assert record.error == {"code": 1, "message": f"Mapping '{attack.id}' reads xlsx, but the input is json."}
+        assert record.error == {
+            "code": 1,
+            "message": f"Mapping '{attack.id}' reads xlsx, but the input is json.",
+            "details": {"reason": "mapping_format_mismatch"},
+        }
 
     async def test_structured_format_not_allowed_fails(self, state_backend, storage_backend, audit_publisher):
         record = await _run_structured(
@@ -1612,6 +1616,7 @@ class TestStructuredConversion:
             "code": 1,
             "message": str(error),
             "details": {
+                "reason": "structured_source_invalid",
                 "mapping": ASVS.id,
                 "count": "1",
                 "problem.1": "Node at Requirements[0] has no ID.",
@@ -1787,6 +1792,7 @@ class TestDocumentMappingRouting:
             "code": 1,
             "message": "The input is pdf, but mapping example-html reads html documents. "
             "Convert it without a mapping, or with a mapping for pdf: example-pdf.",
+            "details": {"reason": "mapping_format_mismatch"},
         }
 
     async def test_document_remedy_says_none_when_no_mapping_reads_the_sniffed_format(
@@ -1814,6 +1820,7 @@ class TestDocumentMappingRouting:
             "code": 1,
             "message": "The input is json, but mapping example-pdf reads pdf documents. "
             "Name a mapping for json: owasp-asvs-5.0.0-json.",
+            "details": {"reason": "mapping_format_mismatch"},
         }
 
     async def test_pdf_format_not_allowed_fails(self, state_backend, storage_backend, audit_publisher):

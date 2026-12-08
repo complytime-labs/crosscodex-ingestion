@@ -358,6 +358,7 @@ class TestTreeErrors:
         assert error.details["mapping"] == ASVS_FLAT.id
         assert error.details["count"] == "3"
         assert set(error.details) == {
+            "reason",
             "mapping",
             "count",
             *(f"{kind}.{n}" for kind in ("problem", "location") for n in (1, 2, 3)),
@@ -381,7 +382,12 @@ class TestTreeErrors:
             f"Problem in source (mapping {ASVS_FLAT.id}) at Requirements[0].Items[1]; source values are withheld here, "
             "the document's error has the full message."
         )
-        assert details == {"mapping": ASVS_FLAT.id, "count": "1", "location.1": "Requirements[0].Items[1]"}
+        assert details == {
+            "reason": "structured_source_invalid",
+            "mapping": ASVS_FLAT.id,
+            "count": "1",
+            "location.1": "Requirements[0].Items[1]",
+        }
 
     def test_single_problem_message(self):
         error = _source_error(_asvs({}), ASVS_FLAT)

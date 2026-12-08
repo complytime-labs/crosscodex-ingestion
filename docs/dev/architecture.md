@@ -162,6 +162,20 @@ IDs in its messages. Semantics are in the mapping schema's descriptions and the 
   releases (downloads the ASVS PDF, which is not committed); the pinned expectations are in
   `tests/fixtures/layout/`.
 
+## Error reasons
+
+`error_reason.py` (standard library only) holds `ErrorReason`, the closed set behind `Error.details["reason"]`,
+and `ReasonedValueError`, a `ValueError` that carries one. Each caller-fixable failure raises a
+`ReasonedValueError` at its own site (`security.py`, `converter.py`, `worker.py`; `StructuredSourceError` derives
+it from its subject), and `run_conversion` records `details = {"reason": ...}` for it. There is deliberately no default: a plain
+`ValueError` stays `INVALID_ARGUMENT` with no reason, so a missing one is visible instead of mislabelled. A
+new `ValueError` site on the request path needs a reason (add a value if none fits, and say so in the README's
+"Upgrading"); `tests/unit/test_error_reason.py` pins the set, each site, and the consumer docs.
+
+The two refusals made before a job exists (`mapping_unknown`, and a URL that needs no DNS to refuse) have no
+`Error` to carry details, so `service.ConvertDocument` sends the reason as the trailing-metadata entry
+`x-error-reason` of the abort. `DocumentLimitError` (`RESOURCE_EXHAUSTED`) and everything internal have no reason.
+
 ## Dropped entries
 
 Every drop site builds its entry with `dropped.dropped_entry(type, page, cause, reason)`; `dropped.py` imports only

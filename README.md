@@ -207,6 +207,24 @@ Errors from a mapping never quote document text: they give mapping paths and num
 
 ## Upgrading
 
+### Failures say why: `error.details["reason"]` (no schema change)
+
+- **What changed.** Every conversion that fails with `ERROR_CODE_INVALID_ARGUMENT` for a cause the caller can
+  fix now has `error.details["reason"]`, one of twelve fixed values: `unsupported_format`, `unreadable_document`,
+  `source_url_refused`, `hash_mismatch`, `mapping_unknown`, `mapping_format_mismatch`, `mapping_no_fit`,
+  `structured_source_invalid`, `structured_needs_mapping`, `repeated_ids`, `no_structure` and `no_content`.
+  The messages are unchanged apart from `no_content`, below.
+- **The set is a stable contract.** A value is never renamed; a new one is announced here. Treat an unknown
+  value as an invalid request of unknown cause. See [Error reasons](docs/usage/output-format.md#error-reasons).
+- **`mapping_unknown`, and a URL refused before a job exists, have no `Error`.** `ConvertDocument` aborts with
+  `INVALID_ARGUMENT`, and the reason is the trailing-metadata entry `x-error-reason`.
+- **An empty document now fails with `no_content`, not `no_structure`.** A document that converts to no text at
+  all (an empty text file, a blank PDF) used to fail with the no-controls message. It now fails with its own.
+- **`details` of a mapping or source failure gains a `reason` key** (`mapping_no_fit` for a document mapping,
+  `structured_source_invalid` for a JSON, CSV or XLSX source) beside `mapping`, `count`, `problem.<n>` and
+  `location.<n>`. Consumers that compare `details` for equality must allow it.
+- **No schema change:** `schema_version` stays 1.7.
+
 ### A document mapping now sets `metadata.title` (no schema change)
 
 - **What changed.** A PDF converted through a document mapping (for example `owasp-asvs-5.0.0-pdf`) returned

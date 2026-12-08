@@ -38,6 +38,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 
+from crosscodex_ingestion.error_reason import ErrorReason, ReasonedValueError
 from crosscodex_ingestion.zipdir import ZipDirectory, ZipDirectoryError, ZipDirectoryTooLarge, read_zip_directory
 
 log = logging.getLogger(__name__)
@@ -119,18 +120,20 @@ def validate_url_without_dns(url: str) -> urllib.parse.ParseResult:
     try:
         parsed = urllib.parse.urlparse(url)
     except Exception as exc:
-        raise ValueError(f"Malformed URL {url!r}: {exc}") from exc
+        raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, f"Malformed URL {url!r}: {exc}") from exc
 
     if parsed.scheme not in _ALLOWED_SCHEMES:
-        raise ValueError(f"URL scheme {parsed.scheme!r} is not allowed; use https (or http).")
+        raise ReasonedValueError(
+            ErrorReason.SOURCE_URL_REFUSED, f"URL scheme {parsed.scheme!r} is not allowed; use https (or http)."
+        )
 
     hostname = parsed.hostname
     if not hostname:
-        raise ValueError(f"URL has no hostname: {url!r}")
+        raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, f"URL has no hostname: {url!r}")
 
     if hostname.rstrip(".") == "localhost":
         log.warning("Refusing URL host %r: localhost", hostname)
-        raise ValueError(_NOT_PUBLIC_HOST)
+        raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, _NOT_PUBLIC_HOST)
 
     try:
         literal = ipaddress.ip_address(hostname)
@@ -138,7 +141,7 @@ def validate_url_without_dns(url: str) -> urllib.parse.ParseResult:
         return parsed  # a name: only DNS can say where it points
     if _is_blocked_ip(literal):
         log.warning("Refusing URL host %r: blocked address", hostname)
-        raise ValueError(_NOT_PUBLIC_HOST)
+        raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, _NOT_PUBLIC_HOST)
     return parsed
 
 
@@ -157,11 +160,11 @@ def validate_url(url: str) -> None:
         addr_infos = socket.getaddrinfo(hostname, None)
     except socket.gaierror as exc:
         log.warning("Refusing URL host %r: cannot resolve: %s", hostname, exc)
-        raise ValueError(_NOT_PUBLIC_HOST) from exc
+        raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, _NOT_PUBLIC_HOST) from exc
 
     if not addr_infos:
         log.warning("Refusing URL host %r: resolved to no addresses", hostname)
-        raise ValueError(_NOT_PUBLIC_HOST)
+        raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, _NOT_PUBLIC_HOST)
 
     for _family, _type, _proto, _canon, sockaddr in addr_infos:
         ip_str = sockaddr[0]
@@ -171,7 +174,7 @@ def validate_url(url: str) -> None:
             continue
         if _is_blocked_ip(ip):
             log.warning("Refusing URL host %r: resolves to blocked address %s", hostname, ip)
-            raise ValueError(_NOT_PUBLIC_HOST)
+            raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, _NOT_PUBLIC_HOST)
 
 
 def _check_peer_is_public(sock: socket.socket) -> None:
@@ -180,7 +183,7 @@ def _check_peer_is_public(sock: socket.socket) -> None:
     if _is_blocked_ip(peer_ip):
         sock.close()
         log.warning("Refusing connection: peer %s is a blocked address", peer_ip)
-        raise ValueError(_NOT_PUBLIC_HOST)
+        raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, _NOT_PUBLIC_HOST)
 
 
 class _CheckedHTTPConnection(HTTPConnection):
@@ -340,12 +343,13 @@ def sniff_format(content: bytes, mime_type: str = "", url: str = "") -> str:
 
     # The message reaches the state record, audit stream and logs: describe the input, never quote it.
     source = f" from {url!r}" if url else ""
-    raise ValueError(
+    raise ReasonedValueError(
+        ErrorReason.UNSUPPORTED_FORMAT,
         f"Cannot determine file type{source}. "
         f"Content-Type was {ct!r}; the input is {len(content)} bytes of {_describe_input(content)}. "
         "Supported formats: PDF, HTML, DOCX, plain text. JSON, CSV and XLSX are read through a mapping: set "
         "ConvertDocumentRequest.mapping to a registered mapping, whose format is then expected; without one they "
-        "are recognised only by metadata.mime_type or the URL extension."
+        "are recognised only by metadata.mime_type or the URL extension.",
     )
 
 
@@ -390,7 +394,10 @@ def confirm_structured_format(content: bytes, mapping_id: str, expected: str) ->
         else:
             confirmed = text is not None and "\0" not in text and not _looks_like_json(text)
     if not confirmed:
-        raise ValueError(f"Mapping {mapping_id!r} reads {expected}, but the input is {_describe_input(content)}.")
+        raise ReasonedValueError(
+            ErrorReason.MAPPING_FORMAT_MISMATCH,
+            f"Mapping {mapping_id!r} reads {expected}, but the input is {_describe_input(content)}.",
+        )
     return expected
 
 
@@ -409,10 +416,16 @@ def validate_format(
     detected = sniff_format(content, mime_type, url)
 
     if detected not in allowed_formats:
-        raise ValueError(f"Detected format {detected!r} is not in allowed formats: {sorted(allowed_formats)}")
+        raise ReasonedValueError(
+            ErrorReason.UNSUPPORTED_FORMAT,
+            f"Detected format {detected!r} is not in allowed formats: {sorted(allowed_formats)}",
+        )
 
     if detected != declared_format:
-        raise ValueError(f"Format mismatch: detected {detected!r} but declared as {declared_format!r}")
+        raise ReasonedValueError(
+            ErrorReason.UNSUPPORTED_FORMAT,
+            f"Format mismatch: detected {detected!r} but declared as {declared_format!r}",
+        )
 
     return detected
 
@@ -427,7 +440,9 @@ def validate_content_hash(content: bytes, declared_sha256: str) -> None:
 
     actual_hash = hashlib.sha256(content).hexdigest()
     if actual_hash != declared_sha256.lower():
-        raise ValueError(f"SHA-256 mismatch: expected {declared_sha256!r}, got {actual_hash!r}")
+        raise ReasonedValueError(
+            ErrorReason.HASH_MISMATCH, f"SHA-256 mismatch: expected {declared_sha256!r}, got {actual_hash!r}"
+        )
 
 
 @contextlib.contextmanager
@@ -481,10 +496,15 @@ def fetch_url(
 
             if resp.status_code in _REDIRECT_CODES:
                 if redirects >= max_redirects:
-                    raise ValueError(f"Too many redirects (>{max_redirects}) fetching {url!r}.")
+                    raise ReasonedValueError(
+                        ErrorReason.SOURCE_URL_REFUSED, f"Too many redirects (>{max_redirects}) fetching {url!r}."
+                    )
                 location = resp.headers.get("Location", "")
                 if not location:
-                    raise ValueError(f"Redirect response from {current_url!r} has no Location header.")
+                    raise ReasonedValueError(
+                        ErrorReason.SOURCE_URL_REFUSED,
+                        f"Redirect response from {current_url!r} has no Location header.",
+                    )
                 next_url = urllib.parse.urljoin(current_url, location)
                 validate_url(next_url)  # re-validate every redirect hop
                 current_url = next_url
@@ -496,16 +516,17 @@ def fetch_url(
             break  # non-redirect response
 
         if resp.status_code != 200:
-            raise ValueError(f"HTTP {resp.status_code} fetching {url!r}.")
+            raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, f"HTTP {resp.status_code} fetching {url!r}.")
 
         cl_header = resp.headers.get("Content-Length")
         if cl_header:
             try:
                 cl = int(cl_header)
                 if cl > max_bytes:
-                    raise ValueError(
+                    raise ReasonedValueError(
+                        ErrorReason.SOURCE_URL_REFUSED,
                         f"Content-Length ({cl // (1024 * 1024)} MB) exceeds the "
-                        f"{max_bytes // (1024 * 1024)} MB download limit."
+                        f"{max_bytes // (1024 * 1024)} MB download limit.",
                     )
             except ValueError as exc:
                 if "exceeds" in str(exc):
@@ -519,7 +540,7 @@ def fetch_url(
             break
 
         if not first_bytes:
-            raise ValueError(f"Empty response body from {url!r}.")
+            raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, f"Empty response body from {url!r}.")
 
         detected_type = expected_format or sniff_format(
             first_bytes,
@@ -538,7 +559,9 @@ def fetch_url(
             for chunk in resp.iter_content(chunk_size=65536):
                 bytes_written += len(chunk)
                 if bytes_written > max_bytes:
-                    raise ValueError(f"Download exceeded the {max_bytes // (1024 * 1024)} MB limit.")
+                    raise ReasonedValueError(
+                        ErrorReason.SOURCE_URL_REFUSED, f"Download exceeded the {max_bytes // (1024 * 1024)} MB limit."
+                    )
                 tmp.write(chunk)
 
         log.info(

@@ -33,6 +33,7 @@ from crosscodex_ingestion.converter import (
     convert_document,
     convert_structured,
 )
+from crosscodex_ingestion.error_reason import ErrorReason, ReasonedValueError
 from crosscodex_ingestion.html_profile import HtmlProfileRegistry
 from crosscodex_ingestion.mapping import Mapping, MappingRegistry
 from crosscodex_ingestion.metrics import (
@@ -187,7 +188,10 @@ def _check_format(
     if mapping and not mapping.is_document:
         validated = confirm_structured_format(content, mapping.id, mapping.format)
         if validated not in allowed_formats:
-            raise ValueError(f"Detected format {validated!r} is not in allowed formats: {sorted(allowed_formats)}")
+            raise ReasonedValueError(
+                ErrorReason.UNSUPPORTED_FORMAT,
+                f"Detected format {validated!r} is not in allowed formats: {sorted(allowed_formats)}",
+            )
         return validated
     validated = validate_format(content, detected_format, allowed_formats, mime_type, source_uri)
     if mapping:
@@ -215,7 +219,7 @@ def _check_document_mapping_source(metadata: dict[str, Any], mapping: Mapping) -
         raise ConversionError(f"The conversion output does not record the requested mapping {mapping.id}")
 
 
-def _document_mapping_mismatch(sniffed: str, mapping: Mapping, mappings: MappingRegistry) -> ValueError:
+def _document_mapping_mismatch(sniffed: str, mapping: Mapping, mappings: MappingRegistry) -> ReasonedValueError:
     """The input is not the format the document mapping reads; the remedy depends on the sniffed format's class."""
     ids = ", ".join(mappings.ids(sniffed)) or "none"
     remedy = (
@@ -223,19 +227,23 @@ def _document_mapping_mismatch(sniffed: str, mapping: Mapping, mappings: Mapping
         if sniffed in STRUCTURED_FORMATS
         else f"Convert it without a mapping, or with a mapping for {sniffed}: {ids}."
     )
-    return ValueError(f"The input is {sniffed}, but mapping {mapping.id} reads {mapping.format} documents. {remedy}")
+    return ReasonedValueError(
+        ErrorReason.MAPPING_FORMAT_MISMATCH,
+        f"The input is {sniffed}, but mapping {mapping.id} reads {mapping.format} documents. {remedy}",
+    )
 
 
-def _missing_mapping(detected_format: str, mappings: MappingRegistry) -> ValueError:
+def _missing_mapping(detected_format: str, mappings: MappingRegistry) -> ReasonedValueError:
     registered = mappings.ids()
     known = (
         f"Registered mappings: {', '.join(registered)}."
         if registered
         else 'No mappings are registered on this server; an operator must add one (README "Structured sources").'
     )
-    return ValueError(
+    return ReasonedValueError(
+        ErrorReason.STRUCTURED_NEEDS_MAPPING,
         f"The input is {detected_format}, which is read through a mapping: set ConvertDocumentRequest.mapping to the "
-        f"ID of a registered mapping. {known}"
+        f"ID of a registered mapping. {known}",
     )
 
 
@@ -661,6 +669,9 @@ async def run_conversion(
             "code": error_code,
             "message": error_message,
         }
+        # The caller-fixable failures say why in a closed set; a StructuredSourceError's details, below, carry it too.
+        if isinstance(exc, ReasonedValueError):
+            error_dict["details"] = {"reason": exc.reason.value}
         if isinstance(exc, OutputSchemaError):
             first = exc.violations[0]
             details = {"schema_version": SCHEMA_VERSION, "location": first.location}
