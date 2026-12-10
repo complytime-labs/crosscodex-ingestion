@@ -1,0 +1,14 @@
+uv.lock
+  h_df0b3bca5e796d 917,919,921
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "76ea4699977f08e920032f3a78a82d8e91c4ae30",
+  "prompts": {},
+  "humans": {
+    "h_df0b3bca5e796d": {
+      "author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
