@@ -1,0 +1,20 @@
+{
+  "RespectGitIgnore": true,
+  "Globs": [
+    "**/.cache/**",
+    "**/.git/**",
+    "**/bin/**",
+    "**/.venv/**",
+    "**/venv/**",
+    "**/__pycache__/**",
+    "**/node_modules/**",
+    "**/megalinter-reports/**",
+    "**/.pytest_cache/**",
+    "**/.ruff_cache/**",
+    "**/.mypy_cache/**",
+    "**/.test-output/**",
+    "**/.superpowers/**",
+    "**/.worktrees/**",
+    "**/tests/**"
+  ]
+}

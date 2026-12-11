@@ -30,12 +30,15 @@ from huggingface_hub import snapshot_download
 # repo_id -> full commit SHA. Repositories and revisions Docling 2.148 requests
 # (revision "main" unless noted): layout (PyTorch + ONNX engines), TableFormer (tag v2.3.0),
 # code/formula, picture classifier.
+# The SHAs are public revision pins, not secrets, hence the DevSkim suppressions.
 PINNED_HF_MODELS = {
-    "docling-project/docling-layout-heron": "8f39ad3c0b4c58e9c2d2c84a38465abf757272d8",
-    "docling-project/docling-layout-heron-onnx": "40bde044036bb181c130ddf6c51792187268748f",
-    "docling-project/docling-models": "fc0f2d45e2218ea24bce5045f58a389aed16dc23",
-    "docling-project/CodeFormulaV2": "ecedbe111d15c2dc60bfd4a823cbe80127b58af4",
-    "docling-project/DocumentFigureClassifier-v2.5": "f859dfbff5c9916cd996942d4b0db7fa25808220",
+    "docling-project/docling-layout-heron": "8f39ad3c0b4c58e9c2d2c84a38465abf757272d8",  # DevSkim: ignore DS173237
+    "docling-project/docling-layout-heron-onnx": "40bde044036bb181c130ddf6c51792187268748f",  # DevSkim: ignore DS173237
+    "docling-project/docling-models": "fc0f2d45e2218ea24bce5045f58a389aed16dc23",  # DevSkim: ignore DS173237
+    "docling-project/CodeFormulaV2": "ecedbe111d15c2dc60bfd4a823cbe80127b58af4",  # DevSkim: ignore DS173237
+    "docling-project/DocumentFigureClassifier-v2.5": (
+        "f859dfbff5c9916cd996942d4b0db7fa25808220"  # DevSkim: ignore DS173237
+    ),
 }
 
 
