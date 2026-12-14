@@ -1,0 +1,21 @@
+Dockerfile
+  s_51c93b33bd13e5::t_39016a51af1f56 5-7,9,68-69
+Dockerfile.fips
+  s_51c93b33bd13e5::t_334daa4f891f44 5-7,9,74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "70549c0c56399580b60fd2fe38ade1282a3a5f4b",
+  "prompts": {},
+  "sessions": {
+    "s_51c93b33bd13e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c3a20d6-ab9d-4f4b-bdeb-d9baf70544c9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
