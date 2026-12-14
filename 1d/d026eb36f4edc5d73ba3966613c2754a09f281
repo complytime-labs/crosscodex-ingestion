@@ -1,0 +1,23 @@
+LICENSE
+  s_51c93b33bd13e5::t_ef7a7074469049 1-202
+README.md
+  s_51c93b33bd13e5::t_68c6aee9f26d21 499-508
+pyproject.toml
+  s_51c93b33bd13e5::t_f8a74ffe39912a 6-7,63,66-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1dd026eb36f4edc5d73ba3966613c2754a09f281",
+  "prompts": {},
+  "sessions": {
+    "s_51c93b33bd13e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c3a20d6-ab9d-4f4b-bdeb-d9baf70544c9",
+        "model": "unknown"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
