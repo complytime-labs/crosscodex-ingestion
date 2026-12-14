@@ -1,0 +1,19 @@
+docker-compose.yml
+  s_51c93b33bd13e5::t_a0fb3498a68ef3 7-10,40-41,92-95,107-108,113-118,129-131,137-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ceb9ce987222dd83f5c6493050325ebd3edf02e9",
+  "prompts": {},
+  "sessions": {
+    "s_51c93b33bd13e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c3a20d6-ab9d-4f4b-bdeb-d9baf70544c9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
