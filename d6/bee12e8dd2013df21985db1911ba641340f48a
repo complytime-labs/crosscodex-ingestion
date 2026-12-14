@@ -1,0 +1,24 @@
+.taskfiles/scripts/proto_compat.sh
+  s_51c93b33bd13e5::t_f4f541c1a27fae 1-123
+  s_51c93b33bd13e5::t_918362685e08a9 124
+.github/workflows/ci.yml
+  s_51c93b33bd13e5::t_d57247ec00552e 42-57
+Taskfile.yml
+  s_51c93b33bd13e5::t_28eeaea336e580 45-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d6bee12e8dd2013df21985db1911ba641340f48a",
+  "prompts": {},
+  "sessions": {
+    "s_51c93b33bd13e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c3a20d6-ab9d-4f4b-bdeb-d9baf70544c9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
