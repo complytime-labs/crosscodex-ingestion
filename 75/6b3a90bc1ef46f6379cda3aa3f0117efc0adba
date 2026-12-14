@@ -1,0 +1,23 @@
+src/crosscodex_ingestion/tls.py
+  s_51c93b33bd13e5::t_41e32de9b9c27a 65
+tests/unit/test_server.py
+  s_51c93b33bd13e5::t_a773a63ec12919 365
+tests/unit/test_tls.py
+  s_51c93b33bd13e5::t_82a16dbe5c7184 263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "756b3a90bc1ef46f6379cda3aa3f0117efc0adba",
+  "prompts": {},
+  "sessions": {
+    "s_51c93b33bd13e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c3a20d6-ab9d-4f4b-bdeb-d9baf70544c9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
