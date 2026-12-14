@@ -1,0 +1,31 @@
+README.md
+  s_51c93b33bd13e5::t_ede0b0d2cccad3 15-30,57-58,78,105,113,116,156-158
+docs/dev/architecture.md
+  s_51c93b33bd13e5::t_fb35138c60b4af 182-183
+docs/usage/README.md
+  s_51c93b33bd13e5::t_36bdf0a4e3b487 10,12
+docs/usage/document-mappings.md
+  s_51c93b33bd13e5::t_bd977871775815 1-108
+docs/usage/output-format.md
+  s_51c93b33bd13e5::t_890178f87ab16d 260,362
+docs/usage/upgrading.md
+  s_51c93b33bd13e5::t_069f1034945806 1-162
+src/crosscodex_ingestion/worker.py
+  s_51c93b33bd13e5::t_3da11d8c363315 242-245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ee820f35fb238a214635a41474a8d75d734aca90",
+  "prompts": {},
+  "sessions": {
+    "s_51c93b33bd13e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c3a20d6-ab9d-4f4b-bdeb-d9baf70544c9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
