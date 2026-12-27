@@ -42,6 +42,11 @@ tasks:
     generates:
       - "{{.PROTO_OUT}}/crosscodex/v1/*_pb2.py"
 
+  proto:compat:
+    desc: Check proto/crosscodex/v1/{common,ingestion}.proto is wire-compatible with crosscodex's copy on main, both ways (needs network)
+    cmds:
+      - bash "{{.ROOT_DIR}}/.taskfiles/scripts/proto_compat.sh" "{{.ROOT_DIR}}/.test-output/proto-compat"
+
   lint:
     desc: Run ruff + mypy
     cmds:
