@@ -1,7 +1,7 @@
 # Output schema: design notes
 
-For maintainers (back to the [README](../README.md)). The consumer-facing description of the format and its guarantees is
-[Output format](usage/output-format.md); this page explains how the contract is enforced and how to change it.
+For maintainers (back to the [README](../../README.md)). The consumer-facing description of the format and its guarantees is
+[Output format](../usage/output-format.md); this page explains how the contract is enforced and how to change it.
 
 ## Where each part of the output comes from
 
@@ -39,12 +39,12 @@ on every field being present and typed. Further cross-element rules belong besid
 states exactly what one version emits, so a field added in code without a schema change fails the service's own
 validation and tests instead of reaching consumers unannounced. Forward compatibility comes from the version policy
 instead: a minor adds fields (optional, or required only from that minor on), and readers must ignore fields they don't
-know ([Versions](usage/output-format.md#versions)). The cost: a consumer that validates with the schema needs a copy at
+know ([Versions](../usage/output-format.md#versions)). The cost: a consumer that validates with the schema needs a copy at
 least as new as the output, because a 1.0-era copy rejects fields that 1.1 adds.
 
 **A non-conforming output is `ERROR_CODE_INTERNAL`, with a specific message.** (`ErrorCode` and
 `Error`, whose `details` are mentioned below, are defined in
-[`proto/crosscodex/v1/common.proto`](../proto/crosscodex/v1/common.proto).) It is a bug in the
+[`proto/crosscodex/v1/common.proto`](../../proto/crosscodex/v1/common.proto).) It is a bug in the
 service, not in the request, so it is not `INVALID_ARGUMENT`. Unlike other internal errors its message
 is returned in full. It is built from locations, schema keywords and schema values. Element content is
 tenant data, and the message reaches the client, the logs and the audit stream, so the only values
@@ -116,7 +116,7 @@ can't contain a table the typed pass dropped, so `metadata.dropped` is kept when
 
 ## Changing the schema
 
-1. Decide minor or major by the [Versions](usage/output-format.md#versions) rules. Adding an optional field is minor.
+1. Decide minor or major by the [Versions](../usage/output-format.md#versions) rules. Adding an optional field is minor.
    So is adding a field or bound that is required only from the new minor on, behind a version gate (step 2): outputs
    stored under an earlier minor stay valid. Anything that could break an existing reader is major.
 2. For a minor: edit `schemas/structured-output-v1.json`, add the new fields as optional. A field that must be required
@@ -132,7 +132,7 @@ can't contain a table the typed pass dropped, so `metadata.dropped` is kept when
 4. Add positive and negative cases to `tests/unit/test_output_schema.py`, and run
    `task test:integration` (`tests/integration/test_output_schema_e2e.py` validates real conversions of
    every fixture document).
-5. Update [Output format](usage/output-format.md): field table, guarantees, and the example.
+5. Update [Output format](../usage/output-format.md): field table, guarantees, and the example.
 
 ## 1.1: what structured sources added
 
@@ -141,7 +141,7 @@ can't contain a table the typed pass dropped, so `metadata.dropped` is kept when
 on every element would only add bytes. `title` is forbidden on headings (`"title": false` in the schema's
 `then` branch), because a heading's title is its `content`. Property names follow the same identifier rule
 as mapping property names (`^[a-z][a-z0-9_]{0,63}$`, see
-[Writing a mapping](usage/structured-sources.md#writing-a-mapping)); property values are non-blank strings.
+[Writing a mapping](../usage/structured-sources.md#writing-a-mapping)); property values are non-blank strings.
 
 ## 1.2: structure signals and HTML profiles
 

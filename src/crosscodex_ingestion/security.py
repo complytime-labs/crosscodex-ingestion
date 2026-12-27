@@ -110,7 +110,7 @@ def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
 
 
 def validate_url_without_dns(url: str) -> urllib.parse.ParseResult:
-    """Check the parts of a URL that need no resolver: scheme, host presence, localhost, literal IPs.
+    """Check the parts of a URL that need no resolver: scheme, host presence, loopback host name, literal IPs.
 
     Cheap enough to run before a job is accepted. It does not replace validate_url: a name that
     passes here may still resolve to a blocked address.
@@ -131,8 +131,9 @@ def validate_url_without_dns(url: str) -> urllib.parse.ParseResult:
     if not hostname:
         raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, f"URL has no hostname: {url!r}")
 
-    if hostname.rstrip(".") == "localhost":
-        log.warning("Refusing URL host %r: localhost", hostname)
+    # DevSkim reads "localhost" as leftover debug code (DS162092); here it is the name this guard refuses.
+    if hostname.rstrip(".") == "localhost":  # DevSkim: ignore DS162092
+        log.warning("Refusing URL host %r: localhost", hostname)  # DevSkim: ignore DS162092
         raise ReasonedValueError(ErrorReason.SOURCE_URL_REFUSED, _NOT_PUBLIC_HOST)
 
     try:

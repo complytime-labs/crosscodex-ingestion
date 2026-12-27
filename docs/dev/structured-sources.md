@@ -1,7 +1,7 @@
 # Structured sources: design notes
 
-For maintainers (back to the [README](../README.md)). How to request a conversion, write and register a mapping, and read the errors is in
-[Structured sources](usage/structured-sources.md); this page explains how it works and why.
+For maintainers (back to the [README](../../README.md)). How to request a conversion, write and register a mapping, and read the errors is in
+[Structured sources](../usage/structured-sources.md); this page explains how it works and why.
 
 ## Flow
 

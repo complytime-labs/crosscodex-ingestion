@@ -40,10 +40,17 @@ For operators who deploy and configure the service. Back to the [README](../../R
 | `NATS_TLS_CERT`, `NATS_TLS_KEY`, `NATS_TLS_CA`                            | (empty)             | TLS to NATS (PEM files); see [NATS](#nats) for the valid combinations                                                                                                                                                            |
 | `REDIS_URL`                                                               | (empty)             | Redis URL for state backend                                                                                                                                                                                                      |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_REGION` | (see `config.py`)   | S3 storage backend settings                                                                                                                                                                                                      |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`                                             | (empty)             | OTLP endpoint for OpenTelemetry traces; tracing is off when empty                                                                                                                                                                |
-| `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_SERVICE_NAME` | (see `config.py`) | OTLP protocol (`grpc`) and service name (`crosscodex-ingestion`) for tracing |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | (empty) | OTLP endpoint for OpenTelemetry traces; tracing is off when empty. Use `https://`: traces carry tenant and document identifiers and are exported over TLS (see below) |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | (empty) | PEM CA file that signed the collector's certificate; empty means the system trust store. An unreadable file is a startup error |
+| `OTEL_EXPORTER_OTLP_INSECURE` | `false` | `true` exports traces in plaintext and requires an `http://` endpoint and no CA. Development and tests only |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_SERVICE_NAME` | (see `config.py`) | Service name (`crosscodex-ingestion`) for tracing. Only OTLP over gRPC is implemented: `OTEL_EXPORTER_OTLP_PROTOCOL` is read but has no effect |
 | `OTEL_TRACES_SAMPLER` | `parentbased_always_on` | One of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`; any other value is a startup error |
 | `OTEL_TRACES_SAMPLER_ARG` | (empty, meaning `1.0`) | Sampling ratio from 0 to 1 for the `traceidratio` and `parentbased_traceidratio` samplers; ignored by the others |
+
+Trace export is TLS-only unless `OTEL_EXPORTER_OTLP_INSECURE=true`. An `http://` endpoint without that opt-in, an
+`https://` endpoint or a CA together with it, and a CA file that is missing or holds no PEM certificate are all
+startup errors. Only the generic `OTEL_EXPORTER_OTLP_*` names above are read: the `OTEL_EXPORTER_OTLP_TRACES_*`
+variants and client certificates for the collector are not supported.
 
 See `src/crosscodex_ingestion/config.py` for the full list.
 
@@ -56,7 +63,7 @@ environment variables above.
 ## Startup checks
 
 The server checks all of its configuration before it opens a port: the models directory, mappings, HTML
-profiles, attestation keys, gRPC and NATS TLS, `NATS_URL` in distributed mode, the sampler settings and
+profiles, attestation keys, gRPC and NATS TLS, `NATS_URL` in distributed mode, the trace exporter's TLS settings, the sampler settings and
 `METRICS_PORT`. It reports every problem at once and exits with a non-zero status:
 
 ```text

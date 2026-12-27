@@ -14,7 +14,12 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from crosscodex_ingestion.config import IngestionSettings
 from crosscodex_ingestion.proto.crosscodex.v1 import ingestion_pb2, ingestion_pb2_grpc
 from crosscodex_ingestion.server import create_grpc_server
-from crosscodex_ingestion.tls import ClientAllowlistInterceptor, build_server_credentials, client_identity
+from crosscodex_ingestion.tls import (
+    ClientAllowlistInterceptor,
+    build_otlp_credentials,
+    build_server_credentials,
+    client_identity,
+)
 
 
 @dataclass(frozen=True)
@@ -213,6 +218,106 @@ def test_mutual_with_unreadable_file_refuses_to_start(pki):
 def test_allowlist_with_tls_off_refuses_to_start():
     with pytest.raises(ValueError, match="GRPC_ALLOWED_CLIENTS"):
         build_server_credentials(IngestionSettings(grpc_tls_mode="off", grpc_allowed_clients="gateway"))
+
+
+# --- TLS for the OTLP trace exporter ---
+
+
+def _otlp(**fields: object) -> IngestionSettings:
+    return IngestionSettings(**{"otel_exporter_otlp_endpoint": "https://collector.internal:4317", **fields})
+
+
+def test_otlp_export_defaults_to_tls_not_plaintext():
+    settings = IngestionSettings()
+    assert settings.otel_exporter_otlp_insecure is False
+    assert settings.otel_exporter_otlp_certificate == ""
+    assert isinstance(build_otlp_credentials(_otlp()), grpc.ChannelCredentials)
+
+
+def test_otlp_settings_use_the_standard_environment_names_in_any_case(monkeypatch):
+    monkeypatch.setenv("otel_exporter_otlp_insecure", "true")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", "/etc/ca.pem")
+    settings = IngestionSettings()
+    assert settings.otel_exporter_otlp_insecure is True
+    assert settings.otel_exporter_otlp_certificate == "/etc/ca.pem"
+
+
+def test_otlp_without_an_endpoint_needs_no_credentials():
+    assert build_otlp_credentials(IngestionSettings(otel_exporter_otlp_endpoint="")) is None
+
+
+def test_otlp_explicit_plaintext_opt_in_returns_no_credentials_and_warns(caplog):
+    settings = _otlp(otel_exporter_otlp_endpoint="http://jaeger:4317", otel_exporter_otlp_insecure=True)
+    with caplog.at_level("WARNING"):
+        assert build_otlp_credentials(settings) is None
+    assert "OTEL_EXPORTER_OTLP_INSECURE=true" in caplog.text
+    assert "plaintext" in caplog.text
+
+
+@pytest.mark.parametrize("endpoint", ["collector:4317", "http://collector:4317"])
+def test_otlp_plaintext_opt_in_accepts_endpoints_without_https(endpoint):
+    assert build_otlp_credentials(_otlp(otel_exporter_otlp_endpoint=endpoint, otel_exporter_otlp_insecure=True)) is None
+
+
+def test_otlp_http_endpoint_without_the_opt_in_refuses_to_start():
+    with pytest.raises(ValueError, match=r"uses plain http.*OTEL_EXPORTER_OTLP_INSECURE=true"):
+        build_otlp_credentials(_otlp(otel_exporter_otlp_endpoint="http://collector:4317"))
+
+
+def test_otlp_opt_in_contradicting_an_https_endpoint_refuses_to_start():
+    with pytest.raises(ValueError, match="contradicts an https:// OTEL_EXPORTER_OTLP_ENDPOINT"):
+        build_otlp_credentials(_otlp(otel_exporter_otlp_insecure=True))
+
+
+def test_otlp_opt_in_with_a_ca_refuses_to_start(pki):
+    settings = _otlp(
+        otel_exporter_otlp_endpoint="http://collector:4317",
+        otel_exporter_otlp_insecure=True,
+        otel_exporter_otlp_certificate=pki.server_paths["grpc_tls_ca"],
+    )
+    with pytest.raises(ValueError, match="OTEL_EXPORTER_OTLP_CERTIFICATE"):
+        build_otlp_credentials(settings)
+
+
+def test_otlp_missing_ca_file_refuses_to_start_rather_than_trust_the_system_store(pki):
+    absent = str(pki.directory / "absent.pem")
+    with pytest.raises(ValueError, match=r"Cannot read OTEL_EXPORTER_OTLP_CERTIFICATE .*absent\.pem"):
+        build_otlp_credentials(_otlp(otel_exporter_otlp_certificate=absent))
+
+
+def test_otlp_ca_file_without_a_certificate_refuses_to_start(tmp_path):
+    junk = tmp_path / "junk.pem"
+    junk.write_text("not a certificate")
+    with pytest.raises(ValueError, match="holds no PEM certificate"):
+        build_otlp_credentials(_otlp(otel_exporter_otlp_certificate=str(junk)))
+
+
+async def _otlp_call(pki: Pki, credentials: grpc.ChannelCredentials | None) -> None:
+    """Call a TLS server (certificate for localhost, signed by the test CA) over *credentials*."""
+    server = grpc.aio.server()
+    ingestion_pb2_grpc.add_IngestionServiceServicer_to_server(_Servicer(), server)
+    port = server.add_secure_port("127.0.0.1:0", grpc.ssl_server_credentials([(pki.server.key, pki.server.cert)]))
+    await server.start()
+    try:
+        async with grpc.aio.secure_channel(f"localhost:{port}", credentials) as channel:
+            await ingestion_pb2_grpc.IngestionServiceStub(channel).GetDocument(
+                ingestion_pb2.GetDocumentRequest(), timeout=5
+            )
+    finally:
+        await server.stop(grace=0)
+
+
+@pytest.mark.asyncio
+async def test_otlp_credentials_trust_the_configured_ca(pki):
+    credentials = build_otlp_credentials(_otlp(otel_exporter_otlp_certificate=pki.server_paths["grpc_tls_ca"]))
+    await _otlp_call(pki, credentials)
+
+
+@pytest.mark.asyncio
+async def test_otlp_credentials_without_the_ca_do_not_trust_a_private_ca(pki):
+    with pytest.raises(grpc.aio.AioRpcError) as failure:
+        await _otlp_call(pki, build_otlp_credentials(_otlp()))
+    assert failure.value.code() == grpc.StatusCode.UNAVAILABLE
 
 
 class _AuthContext:

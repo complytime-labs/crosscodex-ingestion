@@ -95,7 +95,13 @@ class IngestionSettings(BaseSettings):
     state_backend: Literal["memory", "redis"] = "memory"
     redis_url: str = ""
 
+    # Traces carry tenant and document identifiers, so OTLP export uses TLS: an https:// endpoint,
+    # verified against otel_exporter_otlp_certificate (a PEM CA file) or, when empty, the system
+    # trust store. otel_exporter_otlp_insecure=true sends them in plaintext and requires an http://
+    # endpoint; it is for development and tests only. Names follow the OpenTelemetry specification.
     otel_exporter_otlp_endpoint: str = ""
+    otel_exporter_otlp_certificate: str = ""
+    otel_exporter_otlp_insecure: bool = False
     otel_exporter_otlp_protocol: str = "grpc"
     otel_service_name: str = "crosscodex-ingestion"
     otel_traces_sampler: str = "parentbased_always_on"

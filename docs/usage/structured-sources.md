@@ -1,6 +1,6 @@
 # Structured sources
 
-For operators who convert JSON, CSV or XLSX sources and write or register mappings. Back to the [README](../../README.md); how it works inside is in [docs/structured-sources.md](../structured-sources.md).
+For operators who convert JSON, CSV or XLSX sources and write or register mappings. Back to the [README](../../README.md); how it works inside is in [docs/dev/structured-sources.md](../dev/structured-sources.md).
 
 Control frameworks are often published as data: OWASP ASVS as JSON, MITRE ATT&CK and NIST SP 800-53 as
 spreadsheets. The service reads JSON, CSV and XLSX through a **mapping**, a small reviewed YAML file that
@@ -272,4 +272,4 @@ The full sources of the `owasp-asvs-5.0.0-json`, `mitre-attack-enterprise-17.1-t
 ## Proto change
 
 `ConvertDocumentRequest.mapping` is field 5 of `proto/crosscodex/v1/ingestion.proto`. It is additive and
-wire-compatible; the copy of the proto in the CrossCodex Go monorepo needs the same field to send it.
+wire-compatible: a caller whose own copy of the proto lacks the field simply does not send it.

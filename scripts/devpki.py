@@ -34,8 +34,10 @@ DEFAULT_OUT = Path(".test-output/certs")
 DEFAULT_MIN_VALID = dt.timedelta(hours=24)
 DEFAULT_VALIDITY = dt.timedelta(days=90)
 
-SERVER_DNS_NAMES = ("localhost", "ingestion", "crosscodex-ingestion")  # compose service and container names
-SERVER_IPS = ("127.0.0.1",)
+# The names and address the server certificate must cover: loopback for local runs, the compose service and
+# container names for the stack. DevSkim reads the loopback entries as debug code (DS162092); they are not.
+SERVER_DNS_NAMES = ("localhost", "ingestion", "crosscodex-ingestion")  # DevSkim: ignore DS162092
+SERVER_IPS = ("127.0.0.1",)  # DevSkim: ignore DS162092
 CLIENT_NAME = "crosscodex-gateway"
 
 KEY_FILES = ("ca.key", "server.key", "client.key", "attestation.key")

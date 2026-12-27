@@ -1,8 +1,21 @@
 [project]
 name = "crosscodex-ingestion"
-version = "0.1.0"
+version = "0.0.1"
 description = "Python gRPC service wrapping Docling for multi-format document conversion"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "CrossCodex Contributors" }]
+keywords = ["grpc", "docling", "document-conversion", "compliance", "crosscodex"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: No Input/Output (Daemon)",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Text Processing",
+]
 requires-python = ">=3.12"
 dependencies = [
     "grpcio>=1.85.1,<2",
@@ -31,6 +44,11 @@ dependencies = [
     "google-re2==1.1.20251105",
 ]
 
+[project.urls]
+Homepage = "https://github.com/complytime-labs/crosscodex-ingestion"
+Source = "https://github.com/complytime-labs/crosscodex-ingestion"
+Issues = "https://github.com/complytime-labs/crosscodex-ingestion/issues"
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0,<10",
@@ -58,11 +76,20 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27.0"]
 build-backend = "hatchling.build"
+
+# tests/fixtures holds third-party excerpts under their own licences (see each NOTICE), so the
+# Apache-2.0 sdist leaves them out; they stay in the git checkout, where the tests run.
+# The generated gRPC stubs (`task proto`) are gitignored, and hatchling skips gitignored files
+# unless they are listed under artifacts; without them the package does not import.
+[tool.hatch.build.targets.sdist]
+exclude = ["/tests/fixtures"]
+artifacts = ["src/crosscodex_ingestion/proto/"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/crosscodex_ingestion"]
+artifacts = ["src/crosscodex_ingestion/proto/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

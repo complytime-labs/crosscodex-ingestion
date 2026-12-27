@@ -1,6 +1,6 @@
 # HTML profiles: how the engine works
 
-Maintainer notes for `src/crosscodex_ingestion/html_backend.py` (back to the [README](../README.md)). Profile loading and validation live in
+Maintainer notes for `src/crosscodex_ingestion/html_backend.py` (back to the [README](../../README.md)). Profile loading and validation live in
 `html_profile.py`; the file format is in `src/crosscodex_ingestion/schemas/html-profile-v1.schema.json`.
 
 ## Engine
@@ -58,7 +58,7 @@ Why this order:
 ## The EUR-Lex profile (`html_profiles/eur-lex-oj.yaml`)
 
 The profile file is
-[`src/crosscodex_ingestion/html_profiles/eur-lex-oj.yaml`](../src/crosscodex_ingestion/html_profiles/eur-lex-oj.yaml).
+[`src/crosscodex_ingestion/html_profiles/eur-lex-oj.yaml`](../../src/crosscodex_ingestion/html_profiles/eur-lex-oj.yaml).
 
 Official Journal pages from eur-lex.europa.eu use no `<h*>` elements and lay out numbered text as tables.
 

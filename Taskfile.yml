@@ -42,6 +42,11 @@ tasks:
     generates:
       - "{{.PROTO_OUT}}/crosscodex/v1/*_pb2.py"
 
+  proto:compat:
+    desc: Check proto/crosscodex/v1/{common,ingestion}.proto is wire-compatible with crosscodex's copy on main, both ways (needs network)
+    cmds:
+      - bash "{{.ROOT_DIR}}/.taskfiles/scripts/proto_compat.sh" "{{.ROOT_DIR}}/.test-output/proto-compat"
+
   lint:
     desc: Run ruff + mypy
     cmds:
@@ -88,7 +93,11 @@ tasks:
         done
 
   build:
-    desc: Build Python package
+    desc: Build Python package (generates the gRPC stubs first; fails if they are missing)
+    deps: [proto]
+    preconditions:
+      - sh: test -f {{.PROTO_OUT}}/crosscodex/v1/ingestion_pb2_grpc.py
+        msg: "{{.PROTO_OUT}} lacks the generated gRPC stubs; a wheel built without them does not import. Run `task proto`."
     cmds:
       - uv build
 

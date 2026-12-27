@@ -1,0 +1,126 @@
+name: Release
+
+# A v* tag publishes the container images to ghcr.io and then creates the GitHub release.
+# Order: verify (tag matches the package version, lint, unit tests) -> images (build, push,
+# attest) -> release. A failure at any stage stops the later ones, so the GitHub release only
+# exists once both images are pushed and attested.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/complytime-labs/crosscodex-ingestion
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: true
+
+      # No dependency cache: a release must not restore a cache that another workflow wrote.
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          enable-cache: false
+
+      - uses: go-task/setup-task@01a4adf9db2d14c1de7a560f09170b6e0df736aa # v2.1.0
+        with:
+          repo-token: ${{ github.token }}
+
+      - name: Check the tag matches the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(uv version --short)"
+          if [[ "${TAG}" != "v${version}" ]]; then
+            echo "::error title=Tag does not match the package version::Tag ${TAG} expects version ${TAG#v}, but pyproject.toml says ${version}. Nothing was published. Delete the tag (git push --delete origin ${TAG}), then tag the commit whose pyproject.toml version is X.Y.Z as vX.Y.Z."
+            exit 1
+          fi
+
+      - name: Setup
+        run: task setup
+
+      - name: Generate proto stubs
+        run: task proto
+
+      - name: Lint
+        run: task lint
+
+      - name: Unit tests
+        run: task test:default
+
+  images:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    # Docling, torch and the models make each image build slow and several GB large, so each
+    # variant gets its own runner (and disk), as in ci.yml.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write # push the images to ghcr.io
+      id-token: write # actions/attest: OIDC token for the Sigstore signing certificate
+      attestations: write # actions/attest: store the attestation
+      artifact-metadata: write # actions/attest: record where the image is stored
+    strategy:
+      matrix:
+        include:
+          - dockerfile: Dockerfile
+            tag-suffix: ""
+          - dockerfile: Dockerfile.fips
+            tag-suffix: "-fips"
+    steps:
+      # The image build copies no Git LFS files (they are test fixtures), so no LFS checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # linux/amd64 only: CI builds and tests the images on amd64 alone, so no other
+      # platform is known to build or convert documents.
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          sbom: true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          tags: ${{ env.IMAGE }}:${{ github.ref_name }}${{ matrix.tag-suffix }}
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  release:
+    needs: [images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    steps:
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag --generate-notes

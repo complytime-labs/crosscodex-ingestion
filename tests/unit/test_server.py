@@ -11,9 +11,17 @@ import time
 
 import grpc
 import pytest
+from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
 from crosscodex_ingestion.config import IngestionSettings
-from crosscodex_ingestion.server import _GRPC_REQUEST_OVERHEAD, _build_sampler, create_grpc_server, serve
+from crosscodex_ingestion.server import (
+    _GRPC_REQUEST_OVERHEAD,
+    _build_sampler,
+    _init_tracing,
+    create_grpc_server,
+    serve,
+)
 
 
 @pytest.mark.asyncio
@@ -301,6 +309,79 @@ async def test_serve_refuses_an_unknown_sampler(monkeypatch, startable_env, rest
     monkeypatch.setenv("OTEL_TRACES_SAMPLER", "bogus")
 
     with pytest.raises(SystemExit, match=r"^Configuration error: OTEL_TRACES_SAMPLER 'bogus'"):
+        await serve()
+
+
+@pytest.fixture
+def otlp_exporter(monkeypatch):
+    """Replace the OTLP span exporter that _init_tracing builds, and keep the global tracer provider untouched."""
+    created = []
+
+    def fake_exporter(**kwargs):
+        created.append(kwargs)
+        return NoOpSpanExporter()
+
+    monkeypatch.setattr("crosscodex_ingestion.server.OTLPSpanExporter", fake_exporter)
+    monkeypatch.setattr("crosscodex_ingestion.server.trace.set_tracer_provider", lambda _provider: None)
+    return created
+
+
+class NoOpSpanExporter(SpanExporter):
+    def export(self, spans):
+        return SpanExportResult.SUCCESS
+
+
+def test_tracing_exports_over_tls_by_default(otlp_exporter):
+    credentials = grpc.ssl_channel_credentials()
+    settings = IngestionSettings(otel_exporter_otlp_endpoint="https://collector.internal:4317")
+
+    _init_tracing(settings, ALWAYS_ON, credentials)
+
+    assert otlp_exporter == [
+        {"endpoint": "https://collector.internal:4317", "insecure": False, "credentials": credentials}
+    ]
+
+
+def test_tracing_exports_in_plaintext_only_without_credentials(otlp_exporter):
+    settings = IngestionSettings(otel_exporter_otlp_endpoint="http://jaeger:4317", otel_exporter_otlp_insecure=True)
+
+    _init_tracing(settings, ALWAYS_ON, None)
+
+    assert otlp_exporter == [{"endpoint": "http://jaeger:4317", "insecure": True, "credentials": None}]
+
+
+def test_tracing_builds_no_exporter_without_an_endpoint(otlp_exporter):
+    _init_tracing(IngestionSettings(otel_exporter_otlp_endpoint=""), ALWAYS_ON, None)
+
+    assert otlp_exporter == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        (
+            {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://jaeger:4317"},
+            r"^Configuration error: OTEL_EXPORTER_OTLP_ENDPOINT uses plain http.*OTEL_EXPORTER_OTLP_INSECURE=true",
+        ),
+        (
+            {"OTEL_EXPORTER_OTLP_ENDPOINT": "https://c:4317", "OTEL_EXPORTER_OTLP_CERTIFICATE": "/absent/ca.pem"},
+            r"^Configuration error: Cannot read OTEL_EXPORTER_OTLP_CERTIFICATE \(/absent/ca.pem\)",
+        ),
+        (
+            {"OTEL_EXPORTER_OTLP_ENDPOINT": "https://c:4317", "OTEL_EXPORTER_OTLP_INSECURE": "maybe"},
+            r"^Configuration error: OTEL_EXPORTER_OTLP_INSECURE: .*boolean",
+        ),
+    ],
+    ids=["http-without-opt-in", "missing-ca-file", "invalid-insecure-value"],
+)
+async def test_serve_refuses_unsafe_or_invalid_otlp_settings(monkeypatch, startable_env, restore_logging, env, message):
+    monkeypatch.setenv("GRPC_TLS_MODE", "off")
+    monkeypatch.setenv("ATTESTATION_ENABLED", "false")
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(SystemExit, match=message):
         await serve()
 
 

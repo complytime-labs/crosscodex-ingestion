@@ -20,7 +20,7 @@ from crosscodex_ingestion.config import IngestionSettings
 logger = logging.getLogger(__name__)
 
 # NIST-approved ECDSA curves permitted in FIPS mode.
-_FIPS_CURVES = frozenset({"secp256r1", "secp384r1", "secp521r1"})
+_FIPS_CURVES = frozenset({"secp256r1", "secp384r1", "secp521r1"})  # DevSkim: ignore DS440100
 
 
 def _load_key(path: Path, kind: str, loader: Callable[..., Any], **kwargs: Any) -> Any:
