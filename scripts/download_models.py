@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download the Docling and RapidOCR models into a directory, pinned by revision.
 
-Usage: python scripts/download_models.py <output_dir>
+Usage: python scripts/download_models.py [-h] output_dir
 
 `docling-tools models download` cannot pin revisions: it has no revision option, and
 Docling's own specs request the moving `main` ref for the layout, code/formula and
@@ -21,7 +21,8 @@ needs a repository missing from this table; it does not exercise the code/formul
 picture-classifier models, which that pipeline leaves disabled.
 """
 
-import sys
+import argparse
+from collections.abc import Sequence
 from pathlib import Path
 
 from docling.utils.model_downloader import download_models
@@ -42,10 +43,17 @@ PINNED_HF_MODELS = {
 }
 
 
-def main() -> None:
-    if len(sys.argv) != 2:
-        sys.exit(f"Usage: {sys.argv[0]} <output_dir>")
-    output_dir = Path(sys.argv[1])
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="download_models.py",
+        description="Download the pinned Docling and RapidOCR models (several GB) into output_dir.",
+    )
+    parser.add_argument(
+        "output_dir",
+        type=Path,
+        help="directory to download into; created if missing. Set DOCLING_ARTIFACTS_PATH to it afterwards.",
+    )
+    output_dir = parser.parse_args(argv).output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
     for repo_id, revision in PINNED_HF_MODELS.items():
