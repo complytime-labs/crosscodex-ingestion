@@ -1,4 +1,13 @@
-version: "3.8"
+# Local development stack only; `task compose:up` (scripts/compose_up.sh) starts it.
+# It is not a deployment: the service logs at debug level and trusts the throwaway CA from
+# `task certs`, NATS runs without authentication, traces go to Jaeger in plaintext, and
+# documents stay in a local volume. Every published port is bound to 127.0.0.1 so none of it
+# is reachable from other hosts. To deploy, run the image with your own PKI, NATS credentials
+# and storage (README.md, "Container Build").
+#
+# DevSkim rule DS162092 reports every loopback address as leftover debug code. The ones here are
+# deliberate (ports bound to 127.0.0.1, health checks inside each container), so those lines carry
+# an inline suppression for that rule only.
 
 services:
   # One-shot: copy the PKI from `task certs` into a volume the service user can read.
@@ -28,8 +37,8 @@ services:
     image: crosscodex-ingestion:latest
     container_name: crosscodex-ingestion
     ports:
-      - "8080:8080" # gRPC service
-      - "9090:9090" # Prometheus metrics
+      - "127.0.0.1:8080:8080" # gRPC service; DevSkim: ignore DS162092
+      - "127.0.0.1:9090:9090" # Prometheus metrics; DevSkim: ignore DS162092
     environment:
       # Service configuration
       GRPC_PORT: "8080"
@@ -56,8 +65,9 @@ services:
       # NATS configuration
       NATS_URL: "nats://nats:4222"
 
-      # OpenTelemetry configuration
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4317"
+      # OpenTelemetry configuration. The service always exports OTLP in plaintext (TLS is not
+      # configurable), so http:// is accurate; the traffic stays on the compose network.
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4317" # DevSkim: ignore DS137138
       OTEL_SERVICE_NAME: "crosscodex-ingestion"
 
       # Security configuration (bytes; see docs/usage/configuration.md, "Limits and resource sizing")
@@ -79,12 +89,10 @@ services:
     mem_limit: 24g
     healthcheck:
       test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import os, socket; socket.create_connection(('localhost', int(os.environ.get('GRPC_PORT', '8080'))), timeout=5).close()",
-        ]
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import os, socket; socket.create_connection(('localhost', int(os.environ.get('GRPC_PORT', '8080'))), timeout=5).close()" # DevSkim: ignore DS162092
       interval: 30s
       timeout: 10s
       retries: 3
@@ -96,20 +104,18 @@ services:
     image: docker.io/library/nats:2.12.3-alpine@sha256:88fe8e0e09d6084a06b3d4dbbffbca70fa632b1ad981af8473da23c446630957
     container_name: crosscodex-nats
     ports:
-      - "4222:4222" # Client connections
-      - "8222:8222" # HTTP monitoring
+      - "127.0.0.1:4222:4222" # Client connections; DevSkim: ignore DS162092
+      - "127.0.0.1:8222:8222" # HTTP monitoring; DevSkim: ignore DS162092
     command: ["--jetstream", "--http_port", "8222"]
     restart: unless-stopped
     healthcheck:
       test:
-        [
-          "CMD",
-          "wget",
-          "--no-verbose",
-          "--tries=1",
-          "--spider",
-          "http://localhost:8222/healthz",
-        ]
+        - "CMD"
+        - "wget"
+        - "--no-verbose"
+        - "--tries=1"
+        - "--spider"
+        - "http://localhost:8222/healthz" # DevSkim: ignore DS162092
       interval: 10s
       timeout: 5s
       retries: 3
@@ -120,22 +126,20 @@ services:
     image: docker.io/jaegertracing/all-in-one:1.76.0@sha256:ab6f1a1f0fb49ea08bcd19f6b84f6081d0d44b364b6de148e1798eb5816bacac
     container_name: crosscodex-jaeger
     ports:
-      - "16686:16686" # Jaeger UI
-      - "4317:4317" # OTLP gRPC receiver
-      - "4318:4318" # OTLP HTTP receiver
+      - "127.0.0.1:16686:16686" # Jaeger UI; DevSkim: ignore DS162092
+      - "127.0.0.1:4317:4317" # OTLP gRPC receiver; DevSkim: ignore DS162092
+      - "127.0.0.1:4318:4318" # OTLP HTTP receiver; DevSkim: ignore DS162092
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
     restart: unless-stopped
     healthcheck:
       test:
-        [
-          "CMD",
-          "wget",
-          "--no-verbose",
-          "--tries=1",
-          "--spider",
-          "http://localhost:14269/",
-        ]
+        - "CMD"
+        - "wget"
+        - "--no-verbose"
+        - "--tries=1"
+        - "--spider"
+        - "http://localhost:14269/" # DevSkim: ignore DS162092
       interval: 10s
       timeout: 5s
       retries: 3

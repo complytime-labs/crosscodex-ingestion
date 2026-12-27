@@ -88,7 +88,11 @@ tasks:
         done
 
   build:
-    desc: Build Python package
+    desc: Build Python package (generates the gRPC stubs first; fails if they are missing)
+    deps: [proto]
+    preconditions:
+      - sh: test -f {{.PROTO_OUT}}/crosscodex/v1/ingestion_pb2_grpc.py
+        msg: "{{.PROTO_OUT}} lacks the generated gRPC stubs; a wheel built without them does not import. Run `task proto`."
     cmds:
       - uv build
 

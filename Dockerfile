@@ -2,9 +2,11 @@
 # Multi-stage build for production deployment
 
 # Stage 1: Builder - Install dependencies, generate proto stubs, install the package, fetch models
-FROM docker.io/library/python:3.12-slim AS builder
+# Every image is pinned by tag and digest for reproducible builds. The digest is the multi-arch
+# index, so it changes whenever upstream rebuilds the tag: update tag and digest together.
+FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 
-# Pinned by tag and digest for reproducible builds; 0.13.7 is the uv version the lock was written with.
+# uv is pinned the same way; 0.13.7 is the uv version the lock was written with.
 COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 /uv /usr/local/bin/uv
 
 # Shared libraries OpenCV (imported by Docling's RapidOCR) needs at import time. Also required
@@ -17,7 +19,7 @@ RUN apt-get update && \
 
 WORKDIR /app
 
-# Install third-party dependencies first (layer caching); the package itself needs src/ and README.md.
+# Install third-party dependencies first (layer caching); the package itself needs src/, README.md and LICENSE.
 # Install exactly what uv.lock pins, hash-checked: resolving pyproject.toml afresh drifts from the
 # lock, and the model revisions in scripts/download_models.py match the locked Docling.
 # torch comes from the CPU-only index recorded in the lock (--emit-index-url); that index also
@@ -48,10 +50,10 @@ RUN uv export --locked --only-group dev --no-emit-project --format requirements.
 RUN find src/crosscodex_ingestion/proto -name '*_pb2*.py' -exec \
     sed -i 's/from crosscodex\.v1/from crosscodex_ingestion.proto.crosscodex.v1/g' {} +
 
-# Copy application source and install the package (hatchling reads README.md and src/), then
+# Copy application source and install the package (hatchling reads README.md, LICENSE and src/), then
 # bake in the Docling and RapidOCR models, pinned by revision (see the script): the
 # resource-limited worker runs offline (HF_HUB_OFFLINE=1, which stops model fetches; it is not a network block)
-COPY README.md .
+COPY README.md LICENSE ./
 COPY src/ src/
 COPY scripts/download_models.py scripts/check_lock_parity.py scripts/
 RUN uv pip install --system --no-cache --no-deps .
@@ -63,8 +65,8 @@ RUN uv pip freeze --system --exclude pip --exclude crosscodex-ingestion > /tmp/f
 
 RUN python scripts/download_models.py /opt/docling-models
 
-# Stage 2: Runtime - Minimal production image
-FROM docker.io/library/python:3.12-slim
+# Stage 2: Runtime - Minimal production image (same base as the builder)
+FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # Runtime shared libraries for OpenCV (see builder stage)
 # Debian package versions rotate; pinning would break rebuilds.
