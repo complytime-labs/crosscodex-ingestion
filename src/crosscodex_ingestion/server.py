@@ -32,7 +32,7 @@ from crosscodex_ingestion.proto.crosscodex.v1 import ingestion_pb2_grpc
 from crosscodex_ingestion.service import IngestionServiceServicer
 from crosscodex_ingestion.state import create_state_backend
 from crosscodex_ingestion.storage import create_storage
-from crosscodex_ingestion.tls import ClientAllowlistInterceptor, build_server_credentials
+from crosscodex_ingestion.tls import ClientAllowlistInterceptor, build_otlp_credentials, build_server_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +84,8 @@ async def serve() -> None:
     if settings.execution_mode == "distributed" and not settings.nats_url:
         errors.append("EXECUTION_MODE=distributed publishes jobs to NATS, so NATS_URL must be set")
     grpc_server = _attempt(errors, lambda: create_grpc_server(settings, listen_addr), ValueError, OSError)
+    # TLS (or the explicit plaintext opt-in) for the trace exporter, checked before anything is opened
+    otlp_credentials = _attempt(errors, lambda: build_otlp_credentials(settings), ValueError)
     sampler = _attempt(
         errors,
         lambda: _build_sampler(settings.otel_traces_sampler, settings.otel_traces_sampler_arg),
@@ -99,7 +101,7 @@ async def serve() -> None:
         raise _configuration_exit(errors)
     server, _ = grpc_server
 
-    _init_tracing(settings, sampler)
+    _init_tracing(settings, sampler, otlp_credentials)
     logger.info("Prometheus metrics server started on port %s", settings.metrics_port)
 
     logger.info(
@@ -334,12 +336,13 @@ def _configure_logging(settings: IngestionSettings) -> None:
     logging.getLogger("boto3").setLevel(logging.WARNING)
 
 
-def _init_tracing(settings: IngestionSettings, sampler: Sampler) -> None:
+def _init_tracing(settings: IngestionSettings, sampler: Sampler, credentials: grpc.ChannelCredentials | None) -> None:
     """Initialize OpenTelemetry tracing when an OTLP endpoint is configured.
 
     Args:
         settings: Configuration settings.
         sampler: The sampler built from OTEL_TRACES_SAMPLER.
+        credentials: From build_otlp_credentials; None exports in plaintext (OTEL_EXPORTER_OTLP_INSECURE).
     """
     if not settings.otel_exporter_otlp_endpoint:
         # Use NoOp tracer provider (default behavior when not configured)
@@ -358,7 +361,8 @@ def _init_tracing(settings: IngestionSettings, sampler: Sampler) -> None:
     # Create OTLP exporter
     otlp_exporter = OTLPSpanExporter(
         endpoint=settings.otel_exporter_otlp_endpoint,
-        insecure=True,  # plaintext OTLP; TLS is not configurable yet
+        insecure=credentials is None,
+        credentials=credentials,
     )
 
     # Create and configure TracerProvider

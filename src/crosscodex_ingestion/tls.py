@@ -1,4 +1,4 @@
-"""Transport security for the gRPC port: mutual TLS credentials and client allowlist.
+"""Transport security: mutual TLS for the gRPC port, the client allowlist, and TLS for OTLP export.
 
 The service is internal; its callers are CrossCodex services acting for many tenants, so a
 client certificate identifies the calling *service*, never the tenant. Tenant isolation is
@@ -8,6 +8,7 @@ the caller's responsibility.
 import logging
 from collections.abc import Awaitable, Callable, Collection
 from pathlib import Path
+from urllib.parse import urlparse
 
 import grpc
 
@@ -25,6 +26,55 @@ def _read(path: str, setting: str) -> bytes:
         return Path(path).read_bytes()
     except OSError as exc:
         raise ValueError(f"Cannot read {setting} ({path}): {exc.strerror or exc}") from exc
+
+
+def build_otlp_credentials(settings: IngestionSettings) -> grpc.ChannelCredentials | None:
+    """Build the channel credentials for the OTLP trace exporter, or None for plaintext export.
+
+    Traces carry tenant and document identifiers, so TLS is the default and plaintext needs
+    OTEL_EXPORTER_OTLP_INSECURE=true. None is also returned when no endpoint is set (tracing is off).
+    The server is verified against the CA file OTEL_EXPORTER_OTLP_CERTIFICATE, or the system trust
+    store when it is empty. Credentials are always built here: left to the exporter, an unreadable
+    CA file is only logged and the system trust store is used instead.
+
+    Raises:
+        ValueError: If the endpoint scheme contradicts OTEL_EXPORTER_OTLP_INSECURE, a CA is set with
+            plaintext export, or the CA file is unreadable or holds no PEM certificate.
+    """
+    endpoint = settings.otel_exporter_otlp_endpoint
+    if not endpoint:
+        return None
+    scheme = urlparse(endpoint).scheme
+    ca_path = settings.otel_exporter_otlp_certificate
+
+    if settings.otel_exporter_otlp_insecure:
+        if scheme == "https" or ca_path:
+            raise ValueError(
+                "OTEL_EXPORTER_OTLP_INSECURE=true sends traces in plaintext, which contradicts "
+                "an https:// OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_CERTIFICATE; "
+                "unset OTEL_EXPORTER_OTLP_INSECURE to use TLS, or use an http:// endpoint without a CA"
+            )
+        logger.warning(
+            "OTEL_EXPORTER_OTLP_INSECURE=true: traces, which carry tenant and document identifiers, "
+            "are exported in plaintext (development and tests only)"
+        )
+        return None
+
+    if scheme == "http":
+        raise ValueError(
+            "OTEL_EXPORTER_OTLP_ENDPOINT uses plain http, but traces (tenant and document identifiers) are "
+            "exported over TLS unless OTEL_EXPORTER_OTLP_INSECURE=true; use an https:// endpoint, "
+            "or set OTEL_EXPORTER_OTLP_INSECURE=true (development only)"
+        )
+    if not ca_path:
+        return grpc.ssl_channel_credentials()
+    pem = _read(ca_path, "OTEL_EXPORTER_OTLP_CERTIFICATE")
+    if b"-----BEGIN CERTIFICATE-----" not in pem:
+        raise ValueError(
+            f"OTEL_EXPORTER_OTLP_CERTIFICATE ({ca_path}) holds no PEM certificate; "
+            "set it to the CA file that signed the collector's certificate"
+        )
+    return grpc.ssl_channel_credentials(root_certificates=pem)
 
 
 def client_identity(context: grpc.aio.ServicerContext, allowed: Collection[str] = ()) -> str | None:

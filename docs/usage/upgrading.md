@@ -3,6 +3,18 @@
 For operators and consumers of the service's output: what changed in each release that you may have to act on,
 newest first. Back to the [README](../../README.md). Field-level detail is in [Output format](output-format.md).
 
+## Trace export is TLS-only: `OTEL_EXPORTER_OTLP_INSECURE` (breaking for plaintext collectors)
+
+- **What changed.** Earlier builds sent OTLP traces, which carry tenant and document identifiers, in plaintext to
+  whatever `OTEL_EXPORTER_OTLP_ENDPOINT` named, with no way to turn on TLS. The exporter now uses TLS. The service
+  refuses to start with an `http://` endpoint unless `OTEL_EXPORTER_OTLP_INSECURE=true` is set.
+- **Act on it.** Point `OTEL_EXPORTER_OTLP_ENDPOINT` at an `https://` collector. If its certificate is signed by a
+  private CA, set `OTEL_EXPORTER_OTLP_CERTIFICATE` to that CA's PEM file. Only a local development collector should
+  get `OTEL_EXPORTER_OTLP_INSECURE=true` (with an `http://` endpoint); the service then logs a plaintext warning.
+- **Unchanged.** With no endpoint, tracing stays off and none of these settings matter.
+
+See [Configuration](configuration.md).
+
 ## Schema 1.8: text the structurer left out is reported, and `allow_unstructured`
 
 - **Strict validators need the 1.8 schema copy.** `metadata.dropped[].cause` gains `outside_structure`, and

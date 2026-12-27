@@ -1,6 +1,7 @@
 # Local development stack only; `task compose:up` (scripts/compose_up.sh) starts it.
 # It is not a deployment: the service logs at debug level and trusts the throwaway CA from
-# `task certs`, NATS runs without authentication, traces go to Jaeger in plaintext, and
+# `task certs`, NATS runs without authentication, traces go to Jaeger in plaintext
+# (plaintext is an explicit opt-in, OTEL_EXPORTER_OTLP_INSECURE), and
 # documents stay in a local volume. Every published port is bound to 127.0.0.1 so none of it
 # is reachable from other hosts. To deploy, run the image with your own PKI, NATS credentials
 # and storage (README.md, "Container Build").
@@ -65,9 +66,10 @@ services:
       # NATS configuration
       NATS_URL: "nats://nats:4222"
 
-      # OpenTelemetry configuration. The service always exports OTLP in plaintext (TLS is not
-      # configurable), so http:// is accurate; the traffic stays on the compose network.
+      # OpenTelemetry configuration. Export is TLS unless plaintext is opted into. Plaintext is
+      # for this local stack only (Jaeger here has no TLS; the traffic stays on the compose network).
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4317" # DevSkim: ignore DS137138
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
       OTEL_SERVICE_NAME: "crosscodex-ingestion"
 
       # Security configuration (bytes; see docs/usage/configuration.md, "Limits and resource sizing")
