@@ -1,0 +1,51 @@
+docker-compose.yml
+  s_51c93b33bd13e5::t_ded4bb2aea7968 69-70,72
+  s_51c93b33bd13e5::t_4f521d41494fab 3-4
+docs/usage/configuration.md
+  s_51c93b33bd13e5::t_584b2622278d39 43-46,50-54,66
+docs/usage/upgrading.md
+  s_51c93b33bd13e5::t_f72ae24eae95eb 6-17
+src/crosscodex_ingestion/config.py
+  s_51c93b33bd13e5::t_3511cbf87901d7 98-101,103-104
+src/crosscodex_ingestion/server.py
+  s_51c93b33bd13e5::t_18c7320dd5a35a 35,87-88,104,339,345,364-365
+src/crosscodex_ingestion/tls.py
+  s_51c93b33bd13e5::t_e2342265bb9642 1,11,31-64,66-79
+  s_51c93b33bd13e5::t_41e32de9b9c27a 65
+tests/unit/test_server.py
+  s_51c93b33bd13e5::t_a7288e4fae1e71 14-15,18-24,315-364,366-387
+  s_51c93b33bd13e5::t_a773a63ec12919 365
+tests/unit/test_tls.py
+  s_51c93b33bd13e5::t_3ccc664cf198b6 17-22,223-262,264-322
+  s_51c93b33bd13e5::t_82a16dbe5c7184 263
+README.md
+  s_51c93b33bd13e5::t_351f5c0ebc266a 27-34,76-78,155-179
+SECURITY.md
+  s_51c93b33bd13e5::t_59562b82c19a94 20-28
+docs/usage/structured-sources.md
+  s_51c93b33bd13e5::t_dbfcf4f89b514c 275
+CONTRIBUTING.md
+  s_51c93b33bd13e5::t_3ad3395f64f413 74,93-104
+docs/dev/README.md
+  s_51c93b33bd13e5::t_770db3c56718ee 9-10
+docs/dev/proto-contract.md
+  s_51c93b33bd13e5::t_dbc00d34a567ae 1-30
+docs/dev/releasing.md
+  s_51c93b33bd13e5::t_3f7a52eaeb369f 1-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ca74fd303dc761763875e21fd717aad767562445",
+  "prompts": {},
+  "sessions": {
+    "s_51c93b33bd13e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c3a20d6-ab9d-4f4b-bdeb-d9baf70544c9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}

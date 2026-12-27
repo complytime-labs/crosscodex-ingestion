@@ -1,0 +1,62 @@
+README.md
+  s_51c93b33bd13e5::t_ede0b0d2cccad3 15-26,35,62-63,86,113,121,124,190-192
+  s_51c93b33bd13e5::t_febdc811c34d86 128
+docs/dev/architecture.md
+  s_51c93b33bd13e5::t_fb35138c60b4af 182-183
+docs/usage/README.md
+  s_51c93b33bd13e5::t_36bdf0a4e3b487 10,12
+docs/usage/document-mappings.md
+  s_51c93b33bd13e5::t_bd977871775815 1-108
+docs/usage/output-format.md
+  s_51c93b33bd13e5::t_890178f87ab16d 260,362
+docs/usage/upgrading.md
+  s_51c93b33bd13e5::t_069f1034945806 1-162
+src/crosscodex_ingestion/worker.py
+  s_51c93b33bd13e5::t_3da11d8c363315 242-245
+SECURITY.md
+  s_51c93b33bd13e5::t_5a4fd11a6b2978 10-19,29-37,45-50
+CONTRIBUTING.md
+  s_51c93b33bd13e5::t_50e245f2b43f3b 1-73,75-92,105-121
+Dockerfile
+  s_51c93b33bd13e5::t_39016a51af1f56 5-7,9,68-69
+  s_51c93b33bd13e5::t_f6e49efc22bdf3 22,53,56
+Dockerfile.fips
+  s_51c93b33bd13e5::t_334daa4f891f44 5-7,9,74
+  s_51c93b33bd13e5::t_eaf0ca740e20b4 26,57-58
+docker-compose.yml
+  s_51c93b33bd13e5::t_a1d04a4333dcc2 1-6
+  s_51c93b33bd13e5::t_5bbbd7ff4fafa3 68-70
+  s_51c93b33bd13e5::t_a0fb3498a68ef3 7-10,40-41,92-95,107-108,113-118,129-131,137-142
+.github/workflows/release.yml
+  s_51c93b33bd13e5::t_2e5a41c31a757e 1-126
+.dockerignore
+  s_51c93b33bd13e5::t_6b49dca1ca45ce 11
+.taskfiles/scripts/proto_compat.sh
+  s_51c93b33bd13e5::t_f605c16a28c0f9 44-47
+Taskfile.yml
+  s_51c93b33bd13e5::t_ec6989fb0b0167 96-100
+pyproject.toml
+  s_51c93b33bd13e5::t_a6af6a9e965cb3 84-85,88,92
+scripts/devpki.py
+  s_51c93b33bd13e5::t_b66e4db63c8eaf 37-40
+src/crosscodex_ingestion/attestation.py
+  s_51c93b33bd13e5::t_94d414c85d8fe8 23
+src/crosscodex_ingestion/security.py
+  s_51c93b33bd13e5::t_2cdf03b492abdb 113,134-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a197ee8ba306df061435b755fe7cba2c8232eb36",
+  "prompts": {},
+  "sessions": {
+    "s_51c93b33bd13e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c3a20d6-ab9d-4f4b-bdeb-d9baf70544c9",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "LLM (riotbox) <llm@riotbox>"
+    }
+  }
+}
