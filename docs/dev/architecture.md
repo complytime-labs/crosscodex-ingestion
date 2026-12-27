@@ -64,14 +64,14 @@ gRPC Request → Dispatch → Worker → [Converter → Extractor | Structured] 
 - `extractor.py`: Structured element extraction from Docling output
 - `layout_repair.py`: The table cell model, removal of unlabelled running headers and footers, and rejoining of PDF tables continued across a page break (design: "Layout repair" below)
 - `heading_levels.py`: Heading levels for PDF headings Docling leaves flat, inferred from section numbering
-- `html_backend.py`: Docling HTML backend that drops navigation and, on pages with a main landmark, page-level `<header>`/`<footer>` before conversion, and applies the HTML profile a page matches (design: [docs/html-profiles.md](../html-profiles.md))
-- `output_schema.py`: Validates every output against the versioned output schema before it is stored (design: [docs/output-schema.md](../output-schema.md))
+- `html_backend.py`: Docling HTML backend that drops navigation and, on pages with a main landmark, page-level `<header>`/`<footer>` before conversion, and applies the HTML profile a page matches (design: [docs/dev/html-profiles.md](html-profiles.md))
+- `output_schema.py`: Validates every output against the versioned output schema before it is stored (design: [docs/dev/output-schema.md](output-schema.md))
 - `quality.py`: Measures structure signals (`metadata.structure`) from the extracted elements
-- `html_profile.py`, `html_profiles/`: Load, validate and register HTML profiles at startup; the packaged profiles are the `*.yaml` files in `html_profiles/` (maintainer notes: [docs/html-profiles.md](../html-profiles.md))
-- `fallback.py`: The fallback structurer for documents: a Python port of crosscodex's Go cascade (heading, table and pattern tiers, then clause decomposition) over the extractor's layout, producing `structured.TreeNode`s that `structured.emit_elements` writes out. Design: [docs/output-schema.md](../output-schema.md#14-document-structure)
+- `html_profile.py`, `html_profiles/`: Load, validate and register HTML profiles at startup; the packaged profiles are the `*.yaml` files in `html_profiles/` (maintainer notes: [docs/dev/html-profiles.md](html-profiles.md))
+- `fallback.py`: The fallback structurer for documents: a Python port of crosscodex's Go cascade (heading, table and pattern tiers, then clause decomposition) over the extractor's layout, producing `structured.TreeNode`s that `structured.emit_elements` writes out. Design: [docs/dev/output-schema.md](output-schema.md#14-document-structure)
 - `mapping.py`: Loads, validates and registers mappings (structured and document) at startup, compiling every document pattern with RE2
 - `document_mapping.py`: Reads the repaired layout through a document mapping into `structured.TreeNode`s, in the Docling worker (design: "Document mappings" below)
-- `structured.py`: Reads JSON, CSV and XLSX through a mapping into elements, in the structured worker subprocess (design: [docs/structured-sources.md](../structured-sources.md))
+- `structured.py`: Reads JSON, CSV and XLSX through a mapping into elements, in the structured worker subprocess (design: [docs/dev/structured-sources.md](structured-sources.md))
 
 **Supporting Modules:**
 - `state.py`: Management of the state of document records (async interface; memory, or Redis via `redis.asyncio`)
@@ -98,7 +98,7 @@ Its result goes through the same `emit_elements` as structured sources, so one o
   a numbered line as that control's text, and `structure_layout` returns the layout elements no control holds, which
   the worker records as `outside_structure` dropped entries. Both are pinned by tests
   (`tests/unit/fallback_golden.py`, `test_fallback_outside.py`); the design is in
-  [docs/output-schema.md](../output-schema.md#18-text-the-structurer-left-out-and-documents-handed-back-unstructured).
+  [docs/dev/output-schema.md](output-schema.md#18-text-the-structurer-left-out-and-documents-handed-back-unstructured).
 - **A document with no structure can be handed back (`allow_unstructured`, schema 1.8).** The service has no model
   access, so the choice to refuse or to return the layout belongs to the caller. Only the no-structure outcome is
   affected: the worker emits the extractor's elements as they are (structure_method `none`, no role) instead of exiting
@@ -179,8 +179,8 @@ and `ReasonedValueError`, a `ValueError` that carries one. Each caller-fixable f
 `ReasonedValueError` at its own site (`security.py`, `converter.py`, `worker.py`; `StructuredSourceError` derives
 it from its subject), and `run_conversion` records `details = {"reason": ...}` for it. There is deliberately no default: a plain
 `ValueError` stays `INVALID_ARGUMENT` with no reason, so a missing one is visible instead of mislabelled. A
-new `ValueError` site on the request path needs a reason (add a value if none fits, and say so in the README's
-"Upgrading"); `tests/unit/test_error_reason.py` pins the set, each site, and the consumer docs.
+new `ValueError` site on the request path needs a reason (add a value if none fits, and say so in
+[Upgrading](../usage/upgrading.md)); `tests/unit/test_error_reason.py` pins the set, each site, and the consumer docs.
 
 The two refusals made before a job exists (`mapping_unknown`, and a URL that needs no DNS to refuse) have no
 `Error` to carry details, so `service.ConvertDocument` sends the reason as the trailing-metadata entry

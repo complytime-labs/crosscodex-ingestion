@@ -38,7 +38,7 @@ still emitted. HTMLBackendOptions.render_page re-parses the page inside super().
 would bypass this stripping; this service does not enable it.
 
 Publisher profiles. After chrome stripping, a page matched by exactly one HTML profile is rewritten by
-that profile's declarative rules; see docs/html-profiles.md.
+that profile's declarative rules; see docs/dev/html-profiles.md.
 """
 
 import re
@@ -106,7 +106,7 @@ def _division_title(div: Tag, divisions: dict[str, Any]) -> Tag | None:
 
 
 def _apply_profile(soup: BeautifulSoup, profile: HtmlProfile, is_balanced: Callable[[str], bool]) -> None:
-    """Run the profile's operations in the fixed order described in docs/html-profiles.md."""
+    """Run the profile's operations in the fixed order described in docs/dev/html-profiles.md."""
     document = profile.document
     for selector in document.get("unwrap", []):
         for tag in soup.select(selector):

@@ -239,7 +239,10 @@ def _missing_mapping(detected_format: str, mappings: MappingRegistry) -> Reasone
     known = (
         f"Registered mappings: {', '.join(registered)}."
         if registered
-        else 'No mappings are registered on this server; an operator must add one (README "Structured sources").'
+        else (
+            "No mappings are registered on this server; an operator must add one "
+            '(docs/usage/structured-sources.md, "Registering a mapping").'
+        )
     )
     return ReasonedValueError(
         ErrorReason.STRUCTURED_NEEDS_MAPPING,

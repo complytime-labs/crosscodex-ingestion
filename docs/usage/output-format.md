@@ -179,7 +179,7 @@ Every selector, `description` and `numbered_tables.label` is 1 to 2048 character
 Operations run in this order: unwrap, remove, title, divisions, numbered tables. Selectors and regexes are compiled when the
 service starts. The schema is
 [`schemas/html-profile-v1.schema.json`](../../src/crosscodex_ingestion/schemas/html-profile-v1.schema.json);
-how the engine works is in [docs/html-profiles.md](../html-profiles.md).
+how the engine works is in [docs/dev/html-profiles.md](../dev/html-profiles.md).
 
 At startup the service validates every profile and **refuses to start** if any is invalid (with the file),
 if `HTML_PROFILES_PATH` is not a directory, or if two files register the same ID. Restart the service to
@@ -257,7 +257,7 @@ a request with a `mapping` ignores the flag: a mapping that does not fit fails (
 ### Document mappings
 
 Since 1.6 a PDF, DOCX, HTML or text document can be read through a reviewed document mapping (the request's
-`mapping`; see the README, "Document mappings"). Its output differs from the fallback's like this:
+`mapping`; see [Document mappings](document-mappings.md)). Its output differs from the fallback's like this:
 
 - `metadata.structure_method` is `mapping`, and `metadata.source` is the `document` kind above, so the exact
   mapping (its `sha256` covers the PDF backend and every rule) is on record. IDs, titles, text and properties
@@ -359,7 +359,7 @@ of at most 64 characters, so `cause` is the field to rely on.
 A conversion that fails with `ERROR_CODE_INVALID_ARGUMENT` because of the request or the document carries a
 machine-readable `reason` in `Error.details["reason"]` (`GetDocument`, and the audit event). Branch on it; the
 `message` is for people and may change. The set is closed and stable: a reason is never renamed or reused, and a
-new one is added only with a note in the README's "Upgrading". Treat a reason you do not know as "invalid
+new one is added only with a note in [Upgrading](upgrading.md). Treat a reason you do not know as "invalid
 request, cause unknown", so a later one is handled safely.
 
 | `reason` | Meaning | What to change |
